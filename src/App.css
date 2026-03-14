@@ -35,6 +35,12 @@
   --radius-md: 0.5rem;
   --radius-lg: 0.75rem;
   --radius-xl: 1rem;
+
+  --chart-1: #2563eb;
+  --chart-2: #059669;
+  --chart-3: #d97706;
+  --chart-4: #7c3aed;
+  --chart-5: #64748b;
 }
 
 * { box-sizing: border-box; }
@@ -590,6 +596,16 @@ textarea { resize: vertical; min-height: 80px; }
   background: var(--bg-sidebar);
   color: white;
 }
+.global-chat-role-avatar[role="button"] {
+  cursor: pointer;
+}
+.global-chat-role-avatar[role="button"]:hover {
+  filter: brightness(0.95);
+}
+.global-chat-role-avatar--advisor {
+  background: var(--accent-light);
+  color: var(--accent-hover);
+}
 
 .global-chat-role-title {
   font-size: 0.875rem;
@@ -709,10 +725,41 @@ textarea { resize: vertical; min-height: 80px; }
   flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
   padding: 8px 12px;
   border-top: 1px solid var(--line);
   background: var(--bg-soft);
+}
+.global-chat-prompts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.global-chat-prompts--collapsed .global-chat-prompts-list {
+  max-height: 2.25rem;
+  overflow: hidden;
+  flex: 1;
+}
+.global-chat-prompts-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.2s, background 0.2s;
+}
+.global-chat-prompts-toggle:hover {
+  color: var(--accent);
+  background: var(--accent-light);
 }
 .global-chat-prompt-btn {
   padding: 6px 12px;
@@ -765,6 +812,96 @@ textarea { resize: vertical; min-height: 80px; }
 .global-chat-send:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.role-profile-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 24px;
+}
+.role-profile-modal {
+  background: var(--bg-panel);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  max-width: 480px;
+  width: 100%;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.role-profile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.role-profile-title {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.role-profile-close {
+  padding: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.role-profile-close:hover {
+  background: var(--bg-soft);
+  color: var(--text-primary);
+}
+.role-profile-body {
+  padding: 20px;
+  overflow-y: auto;
+  font-size: 0.875rem;
+}
+.role-profile-desc,
+.role-profile-meta {
+  margin: 0 0 16px 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.role-profile-section {
+  margin-top: 16px;
+}
+.role-profile-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.role-profile-value {
+  margin: 0;
+  color: var(--text-primary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.role-profile-system {
+  margin: 0;
+  padding: 12px;
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-x: auto;
 }
 
 /* DEEP ANALYSIS (match website S12 session detail) */
@@ -1207,6 +1344,12 @@ textarea { resize: vertical; min-height: 80px; }
   font-weight: 700;
   flex-shrink: 0;
 }
+.deep-step-persona-avatar--clickable {
+  cursor: pointer;
+}
+.deep-step-persona-avatar--clickable:hover {
+  filter: brightness(1.1);
+}
 .deep-step-persona-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .deep-step-persona-name { font-size: 0.875rem; font-weight: 600; }
 .deep-step-persona-type {
@@ -1250,36 +1393,42 @@ textarea { resize: vertical; min-height: 80px; }
   align-items: flex-start;
   gap: 16px;
 }
-.deep-step-donut-wrap { flex-shrink: 0; }
-.deep-step-donut {
-  width: 100px;
-  height: 100px;
-  position: relative;
+.deep-step-chart-wrap {
+  flex-shrink: 0;
+  min-height: 0;
+}
+.deep-step-chart-donut {
+  width: 180px;
+  max-width: 100%;
+}
+.deep-step-chart-scatter,
+.deep-step-radar-wrap {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.deep-step-quadrant-wrap {
+  margin-bottom: 16px;
+}
+.deep-step-quadrant-title {
+  display: block;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+.deep-step-grid { stroke: var(--line); stroke-opacity: 0.6; }
+.deep-step-scores-wrap {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px;
 }
-.deep-step-donut-ring {
-  position: absolute;
-  border-radius: 50%;
-  border: 3px solid transparent;
-  box-sizing: border-box;
-}
-.deep-step-donut-tam {
-  inset: 0;
-  border-color: #3b82f6;
-  border-width: 12px;
-}
-.deep-step-donut-sam {
-  inset: 14px;
-  border-color: #10b981;
-  border-width: 10px;
-}
-.deep-step-donut-som {
-  inset: 28px;
-  border-color: #f59e0b;
-  border-width: 8px;
-  background: var(--bg-soft);
+.deep-step-radar-wrap {
+  width: 220px;
+  min-width: 200px;
+  margin-bottom: 0;
 }
 .deep-step-market-text { flex: 1; min-width: 0; }
 .deep-step-market-text p { margin: 0 0 8px 0; font-size: 0.875rem; }
@@ -1827,7 +1976,38 @@ textarea { resize: vertical; min-height: 80px; }
   margin: 0 auto 12px auto;
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
+}
+.persona-chat-prompts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.persona-chat-prompts--collapsed .persona-chat-prompts-list {
+  max-height: 2.5rem;
+  overflow: hidden;
+  flex: 1;
+}
+.persona-chat-prompts-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.2s, background 0.2s;
+}
+.persona-chat-prompts-toggle:hover {
+  color: var(--accent);
+  background: var(--accent-light);
 }
 .persona-chat-prompt-btn {
   padding: 8px 14px;

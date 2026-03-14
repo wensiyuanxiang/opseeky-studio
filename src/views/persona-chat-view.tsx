@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
 import { getPersonaInterviewPrompts } from "../data/persona-interview-prompts";
@@ -16,6 +16,7 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
   const [persona, setPersona] = useState<PersonaInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [input, setInput] = useState("");
+  const [promptsExpanded, setPromptsExpanded] = useState(false);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -165,18 +166,29 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
       </div>
 
       <div className="persona-chat-footer">
-        <div className="persona-chat-prompts">
-          {prompts.map((q) => (
-            <button
-              key={q}
-              type="button"
-              className="persona-chat-prompt-btn"
-              onClick={() => sendMessage(q)}
-              disabled={sending}
-            >
-              {q}
-            </button>
-          ))}
+        <div className={`persona-chat-prompts ${promptsExpanded ? "persona-chat-prompts--expanded" : "persona-chat-prompts--collapsed"}`}>
+          <div className="persona-chat-prompts-list">
+            {prompts.map((q) => (
+              <button
+                key={q}
+                type="button"
+                className="persona-chat-prompt-btn"
+                onClick={() => sendMessage(q)}
+                disabled={sending}
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            className="persona-chat-prompts-toggle"
+            onClick={() => setPromptsExpanded((e) => !e)}
+            aria-expanded={promptsExpanded}
+          >
+            {promptsExpanded ? (isZh ? "收起" : "Collapse") : (isZh ? "展开" : "Expand")}
+            {promptsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+          </button>
         </div>
         <div className="persona-chat-input-row">
           <input

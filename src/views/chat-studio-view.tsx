@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState, useMemo } from "react";
-import { Send, Bot, User, Sparkles, AlertCircle, RefreshCw, ArrowLeft, History } from "lucide-react";
+import { Send, Bot, User, Sparkles, AlertCircle, RefreshCw, ArrowLeft, History, Info } from "lucide-react";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
+import { listen } from "@tauri-apps/api/event";
 import { getChatExpertByKey, getChatExperts, chatTopicPresets } from "../prompts/experts";
-import { runModelChatCompletion } from "../lib/storage-api";
-import type { ChatThread, IdeaItem, OpportunitySession } from "../types/storage";
 import {
+  streamModelChatCompletion,
   createChatThread,
   listChatThreads,
   updateChatThread,
   listModelConfigs,
   listIdeaItems,
-  listOpportunitySessions
+  listOpportunitySessions,
 } from "../lib/storage-api";
+import type { ChatThread, IdeaItem, OpportunitySession } from "../types/storage";
 import { DropdownSelect } from "../components/dropdown-select";
+import { RoleProfileModal, type RoleProfileModalPayload } from "../components/role-profile-modal";
 
 type ChatMessage = {
   id: string;
@@ -37,6 +39,7 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
 
   const [inputVal, setInputVal] = useState("");
   const [isSending, setIsSending] = useState(false);
+  const [streamingContent, setStreamingContent] = useState("");
 
   // Expert selection
   const [activeExpertKey, setActiveExpertKey] = useState("opc_solo_mentor");
@@ -44,8 +47,15 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
 
   const [hasModel, setHasModel] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [expertProfilePayload, setExpertProfilePayload] = useState<RoleProfileModalPayload | null>(null);
 
   const listEndRef = useRef<HTMLDivElement>(null);
+
+  const handleShowExpertProfile = (expertKey?: string) => {
+    const key = expertKey ?? activeExpertKey;
+    const ex = getChatExpertByKey(key);
+    setExpertProfilePayload({ kind: "expert", expert: ex });
+  };
 
   useEffect(() => {
     listModelConfigs().then((configs) => {
@@ -89,10 +99,10 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
   }, [activeThreadId, threads]);
 
   useEffect(() => {
-    if (messages.length > 0) {
+    if (messages.length > 0 || streamingContent) {
       listEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages]);
+  }, [messages, streamingContent]);
 
   const handleSend = async (forcedText?: string) => {
     const text = (forcedText || inputVal).trim();
@@ -124,20 +134,23 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
 
       const userMsg: ChatMessage = { id: Date.now().toString(), role: "user", content: text };
       currentMessages = [...currentMessages, userMsg];
+      const assistantId = Date.now().toString() + "_ai";
+      const aiMsgPlaceholder: ChatMessage = { id: assistantId, role: "assistant", content: "" };
+      currentMessages = [...currentMessages, aiMsgPlaceholder];
 
       setMessages(currentMessages);
+      setStreamingContent("");
       await updateChatThread({
         id: threadId,
-        messagesJson: JSON.stringify(currentMessages),
+        messagesJson: JSON.stringify(currentMessages.slice(0, -1)),
         title: threads.find(t => t.id === threadId)?.title || text.substring(0, 20)
       });
-      setThreads(curr => curr.map(t => t.id === threadId ? { ...t, messagesJson: JSON.stringify(currentMessages) } : t));
+      setThreads(curr => curr.map(t => t.id === threadId ? { ...t, messagesJson: JSON.stringify(currentMessages.slice(0, -1)) } : t));
 
       let activeExpert = getChatExpertByKey(activeExpertKey);
       let systemPrompt = isZh ? activeExpert.systemZh : activeExpert.systemEn;
 
-      // Inject context if selected
-      if (selectedContext && currentMessages.length <= 1) { // only inject once at the beginning
+      if (selectedContext && currentMessages.length <= 2) {
         if (selectedContext.startsWith("idea_")) {
           const ideaId = selectedContext.replace("idea_", "");
           const idea = ideas.find(i => i.id === ideaId);
@@ -153,16 +166,31 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
         }
       }
 
-      const responseText = await runModelChatCompletion({
+      const streamId = `chat-studio-${threadId}-${Date.now()}`;
+      const unlisten = await listen<{ streamId: string; event: string; delta?: string; content?: string }>(
+        "model-chat-stream",
+        (event) => {
+          if (event.payload.streamId !== streamId) return;
+          if (event.payload.event === "error") return;
+          setStreamingContent((prev) => {
+            if (event.payload.event === "done" && event.payload.content != null) return event.payload.content;
+            if (event.payload.delta) return prev + event.payload.delta;
+            return prev;
+          });
+        }
+      );
+
+      const responseText = await streamModelChatCompletion(streamId, {
         system: systemPrompt,
         user: text,
         maxTokens: 2048,
         temperature: 0.6,
       });
+      unlisten();
 
-      const aiMsg: ChatMessage = { id: Date.now().toString() + "_ai", role: "assistant", content: responseText };
-      currentMessages = [...currentMessages, aiMsg];
-
+      const finalContent = (responseText || "").trim();
+      setStreamingContent("");
+      currentMessages = currentMessages.slice(0, -1).concat([{ ...aiMsgPlaceholder, content: finalContent }]);
       setMessages(currentMessages);
 
       await updateChatThread({
@@ -171,9 +199,11 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
       });
       setThreads(curr => curr.map(t => t.id === threadId ? { ...t, messagesJson: JSON.stringify(currentMessages) } : t));
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
-      setErrorMsg(err.message || "Failed to send message");
+      setStreamingContent("");
+      setErrorMsg(err instanceof Error ? err.message : "Failed to send message");
+      setMessages((prev) => (prev.length > 0 && prev[prev.length - 1].role === "assistant" && prev[prev.length - 1].content === "" ? prev.slice(0, -1) : prev));
       setInputVal(text);
     } finally {
       setIsSending(false);
@@ -207,6 +237,15 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                   onChange={setActiveExpertKey}
                   options={experts.map(ex => ({ value: ex.key, label: isZh ? ex.titleZh : ex.titleEn }))}
                 />
+                <button
+                  type="button"
+                  className="chat-studio-expert-info"
+                  onClick={handleShowExpertProfile}
+                  title={isZh ? "查看专家设定" : "View expert profile"}
+                  aria-label={isZh ? "查看专家设定" : "View expert profile"}
+                >
+                  <Info size={16} />
+                </button>
               </div>
               <div className="pill-select-wrap" style={{ borderLeft: "1px solid var(--line)", paddingLeft: 12 }}>
                 <Sparkles size={14} />
@@ -297,31 +336,44 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
 
             <div className="header-actions">
               <span className="pill" title="Expert selected">{isZh ? getChatExpertByKey(threads.find(t => t.id === activeThreadId)?.expertKey || "opc_solo_mentor").titleZh : "Expert"}</span>
+              <button
+                type="button"
+                className="chat-studio-expert-info"
+                onClick={() => handleShowExpertProfile(threads.find(t => t.id === activeThreadId)?.expertKey)}
+                title={isZh ? "查看专家设定" : "View expert profile"}
+                aria-label={isZh ? "查看专家设定" : "View expert profile"}
+              >
+                <Info size={16} />
+              </button>
             </div>
           </header>
 
           <div className="chat-list">
-            {messages.map((m) => (
-              <div key={m.id} className={`chat-bubble-row ${m.role === "user" ? "is-user" : ""}`}>
-                <div className={`chat-avatar ${m.role === "user" ? "avatar-user" : "avatar-expert"}`}>
-                  {m.role === "user" ? <User size={18} /> : <Bot size={18} />}
+            {messages.map((m, i) => {
+              const isLast = i === messages.length - 1;
+              const isAssistantWaiting = isSending && isLast && m.role === "assistant" && m.content === "";
+              const showStreaming = isAssistantWaiting && streamingContent;
+              const showTyping = isAssistantWaiting && !streamingContent;
+              return (
+                <div key={m.id} className={`chat-bubble-row ${m.role === "user" ? "is-user" : ""}`}>
+                  <div className={`chat-avatar ${m.role === "user" ? "avatar-user" : "avatar-expert"}`}>
+                    {m.role === "user" ? <User size={18} /> : <Bot size={18} />}
+                  </div>
+                  <div className="chat-message-content">
+                    {showStreaming && <p>{streamingContent}<span className="persona-chat-caret" /></p>}
+                    {showTyping && <p className="chat-typing-dots"><span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" /></p>}
+                    {!showStreaming && !showTyping && (
+                      <>
+                        <p>{m.content}</p>
+                        {m.reasoningContent && (
+                          <div className="reasoning">{m.reasoningContent}</div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="chat-message-content">
-                  <p>{m.content}</p>
-                  {m.reasoningContent && (
-                    <div className="reasoning">{m.reasoningContent}</div>
-                  )}
-                </div>
-              </div>
-            ))}
-            {isSending && (
-              <div className="chat-bubble-row">
-                <div className="chat-avatar avatar-expert"><Bot size={18} /></div>
-                <div className="chat-message-content">
-                  <RefreshCw className="spin" size={16} color="var(--text-muted)" />
-                </div>
-              </div>
-            )}
+              );
+            })}
             <div ref={listEndRef} />
           </div>
 
@@ -348,6 +400,11 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
           </div>
         </div>
       )}
+      <RoleProfileModal
+        isZh={isZh}
+        payload={expertProfilePayload}
+        onClose={() => setExpertProfilePayload(null)}
+      />
     </div>
   );
 }

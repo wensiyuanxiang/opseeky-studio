@@ -1,8 +1,11 @@
 import { useRef, useEffect, useState } from "react";
-import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2 } from "lucide-react";
+import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp, Info } from "lucide-react";
 import { useGlobalChat } from "../contexts/global-chat-context";
-import { getChatExperts } from "../prompts/experts";
+import { getChatExperts, getChatExpertByKey } from "../prompts/experts";
 import { getPersonaInterviewPrompts } from "../data/persona-interview-prompts";
+import { RoleProfileModal, type RoleProfileModalPayload } from "./role-profile-modal";
+import { getOpportunitySession } from "../lib/storage-api";
+import { parsePersonaFromStep3 } from "../lib/persona-chat";
 
 type GlobalChatPanelProps = { isZh: boolean; onClose: () => void };
 
@@ -11,6 +14,7 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
     view,
     selectedRole,
     messages,
+    advisorStreaming,
     pageContext,
     selectRole,
     goBack,
@@ -20,7 +24,50 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
   const experts = getChatExperts();
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [promptsExpanded, setPromptsExpanded] = useState(false);
+  const [profilePayload, setProfilePayload] = useState<RoleProfileModalPayload | null>(null);
+  const [profileLoading, setProfileLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+
+  const handleShowExpertProfile = (expertKey: string) => (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const ex = getChatExpertByKey(expertKey);
+    setProfilePayload({ kind: "expert", expert: ex });
+  };
+  const handleShowPersonaProfile = (personaId: string) => async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const opportunityId = pageContext.opportunityId;
+    if (!opportunityId) return;
+    setProfilePayload(null);
+    setProfileLoading(true);
+    try {
+      const session = await getOpportunitySession(opportunityId);
+      if (!session) return;
+      const data = (() => {
+        try {
+          const parsed = JSON.parse(session.dataJson) as Record<string, unknown>;
+          return parsed && typeof parsed === "object" ? parsed : {};
+        } catch {
+          return {};
+        }
+      })();
+      const persona = parsePersonaFromStep3(data.step_3, personaId);
+      if (persona) setProfilePayload({ kind: "persona", persona });
+    } finally {
+      setProfileLoading(false);
+    }
+  };
+  const handleShowAdvisorProfile = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setProfilePayload({
+      kind: "advisor",
+      descriptionZh: "基于当前页面的综合咨询与探索。对话时会自动注入当前页面主题与上下文摘要，帮助澄清想法、缩小目标用户、发现关键问题或推进分析。",
+      descriptionEn: "Context-aware advice for the current page. The system injects the current page theme and context summary so the assistant can help clarify ideas, narrow target users, surface key issues, or advance analysis.",
+    });
+  };
 
   const isPersonaMode =
     view === "chat" &&
@@ -51,7 +98,7 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, displayMessages, personaStreaming]);
+  }, [messages, displayMessages, personaStreaming, advisorStreaming]);
 
   const handleSend = async () => {
     const t = input.trim();
@@ -98,7 +145,16 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
               className="global-chat-role-btn"
               onClick={() => selectRole({ type: "advisor" })}
             >
-              <Lightbulb size={20} className="global-chat-role-icon" />
+              <span
+                className="global-chat-role-avatar global-chat-role-avatar--advisor"
+                onClick={handleShowAdvisorProfile}
+                title={isZh ? "查看设定" : "View profile"}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => e.key === "Enter" && handleShowAdvisorProfile(e as unknown as React.MouseEvent)()}
+              >
+                <Lightbulb size={20} />
+              </span>
               <div>
                 <p className="global-chat-role-title">{isZh ? "当前主题 · AI 顾问" : "Topic · AI Advisor"}</p>
                 <p className="global-chat-role-desc">
@@ -124,7 +180,14 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                       })
                     }
                   >
-                    <span className={`global-chat-role-avatar ${p.type === "investor" ? "is-investor" : ""}`}>
+                    <span
+                      className={`global-chat-role-avatar ${p.type === "investor" ? "is-investor" : ""}`}
+                      onClick={handleShowPersonaProfile(p.id)}
+                      title={isZh ? "查看设定" : "View profile"}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => e.key === "Enter" && handleShowPersonaProfile(p.id)(e as unknown as React.MouseEvent)}
+                    >
                       {p.type === "investor" ? <Briefcase size={16} /> : p.name.charAt(0)}
                     </span>
                     <div>
@@ -154,7 +217,14 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                   })
                 }
               >
-                <span className="global-chat-role-avatar is-expert">
+                <span
+                  className="global-chat-role-avatar is-expert"
+                  onClick={handleShowExpertProfile(ex.key)}
+                  title={isZh ? "查看设定" : "View profile"}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => e.key === "Enter" && handleShowExpertProfile(ex.key)(e as unknown as React.MouseEvent)}
+                >
                   {ex.titleZh.charAt(0)}
                 </span>
                 <div>
@@ -180,12 +250,39 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                   {isZh ? "发送消息开始对话" : "Send a message to start"}
                 </p>
               )}
-              {displayMessages.map((m) => (
-                <div key={m.id} className={`global-chat-msg global-chat-msg-${m.role}`}>
-                  <span className="global-chat-msg-label">{m.role === "user" ? (isZh ? "你" : "You") : (isPersonaMode ? (selectedRole?.type === "persona" ? selectedRole.name : "AI") : "AI")}</span>
-                  <span className="global-chat-msg-content">{m.content}</span>
-                </div>
-              ))}
+              {displayMessages.map((m, i) => {
+                const isLast = i === displayMessages.length - 1;
+                const isAdvisorWaiting =
+                  !isPersonaMode &&
+                  sending &&
+                  isLast &&
+                  m.role === "assistant" &&
+                  m.content === "";
+                if (isAdvisorWaiting && advisorStreaming) {
+                  return (
+                    <div key={m.id} className="global-chat-msg global-chat-msg-assistant">
+                      <span className="global-chat-msg-label">AI</span>
+                      <span className="global-chat-msg-content">{advisorStreaming}<span className="persona-chat-caret" /></span>
+                    </div>
+                  );
+                }
+                if (isAdvisorWaiting && !advisorStreaming) {
+                  return (
+                    <div key={m.id} className="global-chat-msg global-chat-msg-assistant">
+                      <span className="global-chat-msg-label">AI</span>
+                      <span className="global-chat-msg-content global-chat-msg-typing">
+                        <span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" />
+                      </span>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={m.id} className={`global-chat-msg global-chat-msg-${m.role}`}>
+                    <span className="global-chat-msg-label">{m.role === "user" ? (isZh ? "你" : "You") : (isPersonaMode ? (selectedRole?.type === "persona" ? selectedRole.name : "AI") : "AI")}</span>
+                    <span className="global-chat-msg-content">{m.content}</span>
+                  </div>
+                );
+              })}
               {isPersonaMode && personaSending && personaStreaming && (
                 <div className="global-chat-msg global-chat-msg-assistant">
                   <span className="global-chat-msg-label">{selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
@@ -203,18 +300,29 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
               <div ref={endRef} />
             </div>
             {isPersonaMode && personaPrompts.length > 0 && (
-              <div className="global-chat-prompts">
-                {personaPrompts.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    className="global-chat-prompt-btn"
-                    onClick={() => { setInput(""); sendMessage(q); }}
-                    disabled={personaSending}
-                  >
-                    {q}
-                  </button>
-                ))}
+              <div className={`global-chat-prompts ${promptsExpanded ? "global-chat-prompts--expanded" : "global-chat-prompts--collapsed"}`}>
+                <div className="global-chat-prompts-list">
+                  {personaPrompts.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      className="global-chat-prompt-btn"
+                      onClick={() => { setInput(""); sendMessage(q); }}
+                      disabled={personaSending}
+                    >
+                      {q}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="global-chat-prompts-toggle"
+                  onClick={() => setPromptsExpanded((e) => !e)}
+                  aria-expanded={promptsExpanded}
+                >
+                  {promptsExpanded ? (isZh ? "收起" : "Collapse") : (isZh ? "展开" : "Expand")}
+                  {promptsExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
               </div>
             )}
             <div className="global-chat-input-row">
@@ -233,6 +341,15 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
           </div>
         )}
       </div>
+      <RoleProfileModal
+        isZh={isZh}
+        payload={profilePayload}
+        loading={profileLoading}
+        onClose={() => {
+          setProfilePayload(null);
+          setProfileLoading(false);
+        }}
+      />
     </div>
   );
 }

@@ -21,6 +21,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
 import { DeepStepContentDisplay } from "../components/deep-step-content";
+import { RoleProfileModal, type RoleProfileModalPayload } from "../components/role-profile-modal";
 import { deepAnalysisSteps } from "../data/deep-analysis-steps";
 import { deepStepAdjustCopy, deepStepGuidance } from "../data/deep-step-guidance";
 import { extractJsonObjectFromText } from "../lib/json-extract";
@@ -88,6 +89,7 @@ export function OpportunityDetailView({ isZh }: OpportunityDetailViewProps) {
   const [adjustNotes, setAdjustNotes] = useState("");
   const [editingStepNum, setEditingStepNum] = useState<number | null>(null);
   const [editJson, setEditJson] = useState("");
+  const [profilePayload, setProfilePayload] = useState<RoleProfileModalPayload | null>(null);
   const streamUnlistenRef = useRef<(() => void) | null>(null);
   const setPageContext = useGlobalChatOptional()?.setPageContext;
 
@@ -336,6 +338,10 @@ export function OpportunityDetailView({ isZh }: OpportunityDetailViewProps) {
     },
     [session?.id, navigate]
   );
+
+  const handlePersonaProfileClick = useCallback((persona: import("../lib/persona-chat").PersonaInfo) => {
+    setProfilePayload({ kind: "persona", persona });
+  }, []);
 
   if (loading || !session) {
     return (
@@ -594,6 +600,7 @@ export function OpportunityDetailView({ isZh }: OpportunityDetailViewProps) {
                                 data={(stepValue ?? {}) as Record<string, unknown>}
                                 isZh={isZh}
                                 onPersonaChat={handlePersonaChat}
+                                onPersonaProfileClick={handlePersonaProfileClick}
                               />
                             )
                           ) : (
@@ -747,6 +754,7 @@ export function OpportunityDetailView({ isZh }: OpportunityDetailViewProps) {
                                 data={(stepValue ?? {}) as Record<string, unknown>}
                                 isZh={isZh}
                                 onPersonaChat={handlePersonaChat}
+                                onPersonaProfileClick={handlePersonaProfileClick}
                               />
                             )
                           ) : (
@@ -874,7 +882,7 @@ export function OpportunityDetailView({ isZh }: OpportunityDetailViewProps) {
                                 </div>
                               </div>
                             ) : (
-                              <DeepStepContentDisplay stepNum={step.stepNum} data={(stepValue ?? {}) as Record<string, unknown>} isZh={isZh} onPersonaChat={handlePersonaChat} />
+                              <DeepStepContentDisplay stepNum={step.stepNum} data={(stepValue ?? {}) as Record<string, unknown>} isZh={isZh} onPersonaChat={handlePersonaChat} onPersonaProfileClick={handlePersonaProfileClick} />
                             )
                           ) : (
                             <p className="deep-step-placeholder">{isZh ? "点击「运行步骤」由模型生成。" : "Click Run to generate."}</p>

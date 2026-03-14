@@ -64,6 +64,7 @@ export type GlobalChatContextValue = {
   view: "role-select" | "chat";
   selectedRole: SelectedRole | null;
   messages: ChatMessage[];
+  advisorStreaming: string;
   selectRole: (role: SelectedRole) => void;
   goBack: () => void;
   sendMessage: (content: string) => Promise<void>;
@@ -86,7 +87,9 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
   const [messages, setMessagesState] = useState<ChatMessage[]>([]);
   const [personaMessages, setPersonaMessages] = useState<Record<string, ChatMessage[]>>({});
   const [personaStreaming, setPersonaStreamingState] = useState<Record<string, string>>({});
+  const [advisorStreaming, setAdvisorStreaming] = useState("");
   const streamUnlistenRef = useRef<(() => void) | null>(null);
+  const advisorStreamUnlistenRef = useRef<(() => void) | null>(null);
 
   const setPageContext = useCallback((ctx: Partial<PageContext>) => {
     setPageContextState((prev) => ({ ...prev, ...ctx }));
@@ -235,8 +238,15 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       };
       setMessagesState((prev) => [...prev, userMsg]);
       const conversationSoFar = [...messages, userMsg];
+      const assistantId = `a-${Date.now()}`;
+      setMessagesState((prev) => [
+        ...prev,
+        { id: assistantId, role: "assistant", content: "" },
+      ]);
+      setAdvisorStreaming("");
+
       try {
-        const { runModelChatCompletion } = await import("../lib/storage-api");
+        const { streamModelChatCompletion } = await import("../lib/storage-api");
         const { getChatExpertByKey } = await import("../prompts/experts");
         let system = "";
         if (selectedRole.type === "expert") {
@@ -250,34 +260,65 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         const conversation = conversationSoFar
           .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
           .join("\n\n");
-        const reply = await runModelChatCompletion({
+        const streamId = `advisor-${Date.now()}`;
+
+        advisorStreamUnlistenRef.current?.();
+        const unlisten = await listen<{
+          streamId: string;
+          event: string;
+          delta?: string;
+          content?: string;
+        }>("model-chat-stream", (event) => {
+          if (event.payload.streamId !== streamId) return;
+          if (event.payload.event === "error") return;
+          setAdvisorStreaming((prev) => {
+            if (event.payload.event === "done" && event.payload.content != null)
+              return event.payload.content;
+            if (event.payload.delta) return prev + event.payload.delta;
+            return prev;
+          });
+        });
+        advisorStreamUnlistenRef.current = unlisten;
+
+        const fullContent = await streamModelChatCompletion(streamId, {
           system,
           user: conversation,
           maxTokens: 1200,
           temperature: 0.4,
         });
-        setMessagesState((prev) => [
-          ...prev,
-          { id: `a-${Date.now()}`, role: "assistant", content: (reply || "").trim() },
-        ]);
+        advisorStreamUnlistenRef.current?.();
+        advisorStreamUnlistenRef.current = null;
+
+        const finalContent = (fullContent || "").trim();
+        setAdvisorStreaming("");
+        setMessagesState((prev) => {
+          const next = [...prev];
+          const last = next[next.length - 1];
+          if (last && last.role === "assistant")
+            next[next.length - 1] = { ...last, content: finalContent };
+          return next;
+        });
       } catch (e) {
-        setMessagesState((prev) => [
-          ...prev,
-          {
-            id: `a-${Date.now()}`,
-            role: "assistant",
-            content: `Error: ${e instanceof Error ? e.message : String(e)}`,
-          },
-        ]);
+        setAdvisorStreaming("");
+        const errMsg = e instanceof Error ? e.message : String(e);
+        setMessagesState((prev) => {
+          const next = [...prev];
+          const last = next[next.length - 1];
+          if (last && last.role === "assistant")
+            next[next.length - 1] = { ...last, content: isZh ? `回复失败：${errMsg}` : `Error: ${errMsg}` };
+          return next;
+        });
       }
     },
-    [selectedRole, pageContext, messages, sendPersonaMessage]
+    [selectedRole, pageContext, messages, sendPersonaMessage, isZh]
   );
 
   useEffect(() => {
     return () => {
       streamUnlistenRef.current?.();
       streamUnlistenRef.current = null;
+      advisorStreamUnlistenRef.current?.();
+      advisorStreamUnlistenRef.current = null;
     };
   }, []);
 
@@ -290,6 +331,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       view,
       selectedRole,
       messages,
+      advisorStreaming,
       selectRole,
       goBack,
       sendMessage,
@@ -305,6 +347,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       view,
       selectedRole,
       messages,
+      advisorStreaming,
       selectRole,
       goBack,
       sendMessage,

@@ -88,14 +88,17 @@ function SectionList({ label, items }: { label: string; items: string[] }) {
   );
 }
 
+import type { PersonaInfo } from "../lib/persona-chat";
+
 type StepContentProps = {
   stepNum: number;
   data: Record<string, unknown>;
   isZh: boolean;
   onPersonaChat?: (persona: { id: string; name: string; occupation: string; type: string }) => void;
+  onPersonaProfileClick?: (persona: PersonaInfo) => void;
 };
 
-export function DeepStepContent({ stepNum, data, isZh, onPersonaChat }: StepContentProps): ReactNode {
+export function DeepStepContent({ stepNum, data, isZh, onPersonaChat, onPersonaProfileClick }: StepContentProps): ReactNode {
   const t = (zh: string, en: string) => (isZh ? zh : en);
   const get = (key: string) => data[key];
   const text = (key: string) => toText(get(key));
@@ -200,10 +203,31 @@ export function DeepStepContent({ stepNum, data, isZh, onPersonaChat }: StepCont
               const concerns = toText(o.concerns);
               const focusPoints = toStrArray(o.focus_points ?? o.focusPoints);
               const personaId = String(o.id ?? `persona-3-${i}`);
+              const toStr = (v: unknown) => (v != null ? String(v) : "");
+              const toNum = (v: unknown) => (typeof v === "number" ? v : null);
+              const personaInfo: PersonaInfo = {
+                id: personaId,
+                name: name || "",
+                occupation,
+                background,
+                age: toNum(o.age),
+                location: o.location != null ? toStr(o.location) : null,
+                incomeRange: toStr(o.income_range ?? o.incomeRange),
+                painPoint,
+                concerns,
+                type,
+              };
               return (
                 <div key={i} className="deep-step-persona-card">
                   <div className="deep-step-persona-head">
-                    <div className="deep-step-persona-avatar">
+                    <div
+                      className={`deep-step-persona-avatar${onPersonaProfileClick ? " deep-step-persona-avatar--clickable" : ""}`}
+                      role={onPersonaProfileClick ? "button" : undefined}
+                      tabIndex={onPersonaProfileClick ? 0 : undefined}
+                      title={onPersonaProfileClick ? (isZh ? "查看设定" : "View profile") : undefined}
+                      onClick={() => onPersonaProfileClick?.(personaInfo)}
+                      onKeyDown={onPersonaProfileClick ? (e) => e.key === "Enter" && onPersonaProfileClick(personaInfo) : undefined}
+                    >
                       {name ? name.charAt(0).toUpperCase() : "?"}
                     </div>
                     <div className="deep-step-persona-meta">
@@ -300,30 +324,52 @@ export function DeepStepContent({ stepNum, data, isZh, onPersonaChat }: StepCont
       const stage = text("market_stage");
       const notes = text("market_notes");
       const assumptions = toStrArray(get("assumptions"));
-      const tamVal = get("tam_value") ?? get("tamValue");
-      const samVal = get("sam_value") ?? get("samValue");
-      const somVal = get("som_value") ?? get("somValue");
       const hasAny = tam || sam || som || stage || notes || assumptions.length > 0;
       if (!hasAny) return null;
-      const num = (v: unknown) => (typeof v === "number" && v >= 0 ? v : null);
-      const nT = num(tamVal);
-      const nS = num(samVal);
-      const nO = num(somVal);
-      const hasNums = nT != null || nS != null || nO != null;
       return (
         <div className="deep-step-sections">
           {(tam || sam || som) && (
             <Section label="TAM / SAM / SOM" variant="highlight" icon={<Sparkles size={18} />}>
               <div className="deep-step-market-size">
-                {hasNums && (
-                  <div className="deep-step-donut-wrap" aria-hidden>
-                    <div className="deep-step-donut">
-                      <div className="deep-step-donut-ring deep-step-donut-tam" />
-                      <div className="deep-step-donut-ring deep-step-donut-sam" />
-                      <div className="deep-step-donut-ring deep-step-donut-som" />
-                    </div>
-                  </div>
-                )}
+                <div className="deep-step-chart-wrap deep-step-chart-donut">
+                  <ResponsiveContainer width="100%" height={180}>
+                    <PieChart>
+                      <Pie
+                        data={[{ name: "TAM", value: 1 }]}
+                        dataKey="value"
+                        innerRadius="65%"
+                        outerRadius="100%"
+                        fill="var(--chart-1)"
+                        stroke="var(--bg-panel)"
+                        strokeWidth={2}
+                      >
+                        <Cell fill="var(--chart-1)" />
+                      </Pie>
+                      <Pie
+                        data={[{ name: "SAM", value: 1 }]}
+                        dataKey="value"
+                        innerRadius="35%"
+                        outerRadius="65%"
+                        fill="var(--chart-2)"
+                        stroke="var(--bg-panel)"
+                        strokeWidth={2}
+                      >
+                        <Cell fill="var(--chart-2)" />
+                      </Pie>
+                      <Pie
+                        data={[{ name: "SOM", value: 1 }]}
+                        dataKey="value"
+                        innerRadius={0}
+                        outerRadius="35%"
+                        fill="var(--chart-3)"
+                        stroke="var(--bg-panel)"
+                        strokeWidth={2}
+                      >
+                        <Cell fill="var(--chart-3)" />
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
                 <div className="deep-step-market-text">
                   {tam && (
                     <p>
@@ -387,6 +433,52 @@ export function DeepStepContent({ stepNum, data, isZh, onPersonaChat }: StepCont
         <div className="deep-step-sections">
           {direct.length > 0 && (
             <Section label={t("直接竞品", "Direct competitors")} variant="highlight" icon={<Star size={18} />}>
+              {direct.some(
+                (d: unknown) =>
+                  typeof (d as Record<string, unknown>)?.threat_level === "number" &&
+                  typeof (d as Record<string, unknown>)?.differentiation_score === "number"
+              ) && (
+                <div className="deep-step-quadrant-wrap">
+                  <span className="deep-step-quadrant-title">
+                    {t("差异化 x 威胁度 象限", "Differentiation vs Threat")}
+                  </span>
+                  <div className="deep-step-chart-wrap deep-step-chart-scatter">
+                    <ResponsiveContainer width="100%" height={220}>
+                      <ScatterChart margin={{ top: 12, right: 12, bottom: 12, left: 12 }}>
+                        <CartesianGrid strokeDasharray="3 3" className="deep-step-grid" />
+                        <XAxis
+                          type="number"
+                          dataKey="differentiation_score"
+                          name={t("差异化", "Differentiation")}
+                          domain={[0, 100]}
+                          tick={{ fontSize: 10 }}
+                        />
+                        <YAxis
+                          type="number"
+                          dataKey="threat_level"
+                          name={t("威胁度", "Threat")}
+                          domain={[0, 100]}
+                          tick={{ fontSize: 10 }}
+                        />
+                        <Tooltip cursor={{ strokeDasharray: "3 3" }} />
+                        <Scatter
+                          data={direct.map((d: unknown) => {
+                            const o = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
+                            return {
+                              name: toText(o.name) || "—",
+                              differentiation_score:
+                                typeof o.differentiation_score === "number" ? o.differentiation_score : 50,
+                              threat_level: typeof o.threat_level === "number" ? o.threat_level : 50,
+                            };
+                          })}
+                          fill="var(--accent)"
+                          fillOpacity={0.7}
+                        />
+                      </ScatterChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              )}
               <ul className="deep-step-competitors">
                 {direct.map((c: unknown, i: number) => {
                   const o = (c && typeof c === "object" ? c : {}) as Record<string, unknown>;
@@ -514,32 +606,88 @@ export function DeepStepContent({ stepNum, data, isZh, onPersonaChat }: StepCont
           )}
           {hasScores && (
             <Section label={t("AI 综合评分分析", "AI Score Analysis")} variant="highlight" icon={<Sparkles size={18} />}>
-              <div className="deep-step-scores">
-                {[
-                  { label: t("需求", "Demand"), v: scoreDemand, isPct: true },
-                  { label: t("市场", "Market"), v: scoreMarket, isPct: true },
-                  { label: t("竞争", "Competition"), v: scoreCompetition, isPct: true },
-                  { label: t("商业", "Business"), v: scoreBusiness, isPct: true },
-                  { label: t("综合", "Overall"), v: scoreOverall, isPct: false },
-                ].map(({ label, v, isPct }) => {
-                  const val = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0;
-                  const p = isPct ? (val <= 1 ? val * 100 : val) : Math.min(100, val * 10);
-                  const color = barColor(p);
-                  return (
-                    <div key={label} className="deep-step-score-row">
-                      <span className="deep-step-muted">{label}</span>
-                      <div className="deep-step-score-bar-wrap">
-                        <div
-                          className={`deep-step-score-bar deep-step-score-bar--${color}`}
-                          style={{ width: `${Math.min(100, p)}%` }}
-                        />
+              <div className="deep-step-scores-wrap">
+                <div className="deep-step-radar-wrap">
+                  <ResponsiveContainer width="100%" height={220}>
+                    <RadarChart
+                      cx="50%"
+                      cy="50%"
+                      outerRadius="70%"
+                      data={[
+                        {
+                          subject: t("需求", "Demand"),
+                          A: typeof scoreDemand === "number" ? (scoreDemand <= 1 ? scoreDemand * 100 : scoreDemand) : 0,
+                          fullMark: 100,
+                        },
+                        {
+                          subject: t("市场", "Market"),
+                          A: typeof scoreMarket === "number" ? (scoreMarket <= 1 ? scoreMarket * 100 : scoreMarket) : 0,
+                          fullMark: 100,
+                        },
+                        {
+                          subject: t("竞争", "Competition"),
+                          A: typeof scoreCompetition === "number" ? (scoreCompetition <= 1 ? scoreCompetition * 100 : scoreCompetition) : 0,
+                          fullMark: 100,
+                        },
+                        {
+                          subject: t("商业", "Business"),
+                          A: typeof scoreBusiness === "number" ? (scoreBusiness <= 1 ? scoreBusiness * 100 : scoreBusiness) : 0,
+                          fullMark: 100,
+                        },
+                        {
+                          subject: t("综合", "Overall"),
+                          A:
+                            typeof scoreOverall === "number"
+                              ? Math.min(100, (scoreOverall <= 10 ? scoreOverall * 10 : scoreOverall))
+                              : 0,
+                          fullMark: 100,
+                        },
+                      ]}
+                    >
+                      <PolarGrid stroke="rgba(99, 102, 241, 0.3)" />
+                      <PolarAngleAxis
+                        dataKey="subject"
+                        tick={{ fill: "var(--text-secondary)", fontSize: 11 }}
+                      />
+                      <PolarRadiusAxis angle={30} domain={[0, 100]} tick={false} axisLine={false} />
+                      <Radar
+                        name={t("得分", "Score")}
+                        dataKey="A"
+                        stroke="var(--accent)"
+                        fill="var(--accent)"
+                        fillOpacity={0.4}
+                      />
+                      <Tooltip />
+                    </RadarChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="deep-step-scores">
+                  {[
+                    { label: t("需求", "Demand"), v: scoreDemand, isPct: true },
+                    { label: t("市场", "Market"), v: scoreMarket, isPct: true },
+                    { label: t("竞争", "Competition"), v: scoreCompetition, isPct: true },
+                    { label: t("商业", "Business"), v: scoreBusiness, isPct: true },
+                    { label: t("综合", "Overall"), v: scoreOverall, isPct: false },
+                  ].map(({ label, v, isPct }) => {
+                    const val = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0;
+                    const p = isPct ? (val <= 1 ? val * 100 : val) : Math.min(100, val * 10);
+                    const color = barColor(p);
+                    return (
+                      <div key={label} className="deep-step-score-row">
+                        <span className="deep-step-muted">{label}</span>
+                        <div className="deep-step-score-bar-wrap">
+                          <div
+                            className={`deep-step-score-bar deep-step-score-bar--${color}`}
+                            style={{ width: `${Math.min(100, p)}%` }}
+                          />
+                        </div>
+                        <span className="deep-step-score-num">
+                          {isPct ? `${Math.round(p)}%` : val}
+                        </span>
                       </div>
-                      <span className="deep-step-score-num">
-                        {isPct ? `${Math.round(p)}%` : val}
-                      </span>
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             </Section>
           )}
@@ -785,8 +933,9 @@ export function DeepStepContentDisplay({
   data,
   isZh,
   onPersonaChat,
+  onPersonaProfileClick,
 }: StepContentProps): ReactNode {
-  const formatted = DeepStepContent({ stepNum, data, isZh, onPersonaChat });
+  const formatted = DeepStepContent({ stepNum, data, isZh, onPersonaChat, onPersonaProfileClick });
   if (formatted != null) return formatted;
   if (!data || Object.keys(data).length === 0) return null;
   return (
