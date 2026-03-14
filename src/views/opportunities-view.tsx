@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { Plus, Search, Trash2, Edit3, Save, X, Target, Filter } from "lucide-react";
+import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
 import {
   createOpportunitySession,
@@ -13,6 +15,8 @@ import { DropdownSelect } from "../components/dropdown-select";
 type OpportunitiesViewProps = { isZh: boolean };
 
 export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
+  const navigate = useNavigate();
+  const setPageContext = useGlobalChatOptional()?.setPageContext;
   const [sessions, setSessions] = useState<OpportunitySession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -25,6 +29,8 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
   const [rawDescription, setRawDescription] = useState("");
   const [rawTargetUser, setRawTargetUser] = useState("");
   const [rawProblem, setRawProblem] = useState("");
+  const [opportunityType, setOpportunityType] = useState("创业正式分析");
+  const [hasSeenPayment, setHasSeenPayment] = useState("不确定");
 
   const [searchKw, setSearchKw] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -39,6 +45,18 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
   useEffect(() => {
     refresh();
   }, []);
+
+  useEffect(() => {
+    setPageContext?.({
+      topic: "opportunities_list",
+      topicLabelZh: "机会列表",
+      topicLabelEn: "Opportunities",
+      summary: isZh
+        ? "用户正在浏览机会列表，可讨论深度分析、阶段推进、立项档案等。"
+        : "User is on the opportunity list; can discuss deep analysis, phases, and records.",
+      personas: [],
+    });
+  }, [setPageContext, isZh]);
 
   const refresh = async () => {
     setLoading(true);
@@ -62,6 +80,8 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
         rawDescription: rawDescription.trim(),
         rawTargetUser: rawTargetUser.trim(),
         rawProblem: rawProblem.trim(),
+        opportunityType: opportunityType,
+        dataJson: JSON.stringify({ hasSeenPayment }),
         phase: "phase1",
         currentStep: 1
       });
@@ -70,7 +90,10 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
       setRawDescription("");
       setRawTargetUser("");
       setRawProblem("");
+      setOpportunityType("创业正式分析");
+      setHasSeenPayment("不确定");
       setShowCreate(false);
+      navigate(`/opportunities/${row.id}`);
     } catch (e) {
       setError(String(e));
     }
@@ -125,9 +148,13 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
   return (
     <div className="immersive-workspace" style={{ maxWidth: 1000, margin: "0 auto", width: "100%" }}>
       <div className="glass-header" style={{ marginBottom: 32 }}>
-        <h2><Target size={24} className="tag-blue tag" style={{ padding: 8, borderRadius: 12 }} /> {isZh ? "机会看板" : "Opportunity Board"}</h2>
-
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <div>
+          <h2><Target size={24} className="tag-blue tag" style={{ padding: 8, borderRadius: 12 }} /> {isZh ? "机会看板" : "Opportunity Board"}</h2>
+          <p style={{ margin: "4px 0 0 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+            {isZh ? "立项后可进入该机会的深度分析，按 12 步逐步打磨。" : "Create an opportunity and open its 12-step deep analysis to refine step by step."}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <div className="search-wrap">
             <Search size={16} />
             <input
@@ -215,6 +242,49 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
               </div>
             </div>
 
+            <div className="form-grid form-grid-2" style={{ marginTop: 16 }}>
+              <div className="form-group">
+                <label>
+                  <span className="form-control-label">{isZh ? "机会类型" : "Opportunity Type"}</span>
+                </label>
+                <div style={{ background: "var(--bg-panel)", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-md)", display: "flex", padding: 6 }}>
+                  <DropdownSelect
+                    value={opportunityType}
+                    onChange={setOpportunityType}
+                    options={[
+                      { value: "创业正式分析", label: isZh ? "创业正式分析" : "Formal Startup Analysis" },
+                      { value: "想法测试", label: isZh ? "想法测试" : "Idea Test" }
+                    ]}
+                    className="w-full"
+                    placeholder={isZh ? "创业正式分析" : "Formal Startup Analysis"}
+                  />
+                </div>
+                {opportunityType === "创业正式分析" && (
+                  <span className="form-control-hint" style={{ marginTop: 4 }}>
+                    {isZh ? "该分类直接决定评估深度与风格：门控标准、评分侧重、报告语术均会按类型区分 (创业最严、想法测试更侧重可验证性)。" : "This defines the intensity of evaluation and reporting style (Startup is strictest)."}
+                  </span>
+                )}
+              </div>
+              <div className="form-group">
+                <label>
+                  <span className="form-control-label">{isZh ? "有没有见过有人为这类事付钱？" : "Have you seen anyone pay for this?"}</span>
+                </label>
+                <div style={{ background: "var(--bg-panel)", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-md)", display: "flex", padding: 6 }}>
+                  <DropdownSelect
+                    value={hasSeenPayment}
+                    onChange={setHasSeenPayment}
+                    options={[
+                      { value: "不确定", label: isZh ? "不确定" : "Not sure" },
+                      { value: "很少见", label: isZh ? "很少见" : "Rarely" },
+                      { value: "经常有人付费", label: isZh ? "经常有人付费" : "Often paid for" }
+                    ]}
+                    className="w-full"
+                    placeholder={isZh ? "不确定" : "Not sure"}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 24, gap: 12 }}>
               <button type="button" className="btn btn-ghost" onClick={() => setShowCreate(false)}>
                 {isZh ? "取消" : "Cancel"}
@@ -265,6 +335,16 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
                     <span className="tag tag-blue" style={{ textTransform: "uppercase" }}>{sess.phase}</span>
                     {sess.scoreOverall != null && <span className="tag tag-green">Score: {sess.scoreOverall}</span>}
                   </div>
+                </div>
+                <div className="card-actions" style={{ marginTop: 8, justifyContent: "flex-start" }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                    onClick={() => navigate(`/opportunities/${sess.id}`)}
+                  >
+                    {isZh ? "进入深度分析" : "Open Deep Analysis"}
+                  </button>
                 </div>
               </>
             )}

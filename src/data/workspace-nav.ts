@@ -20,8 +20,8 @@ export const workspaceNavItems: WorkspaceNavItem[] = [
     key: "ideas",
     labelZh: "想法管理",
     labelEn: "Ideas",
-    descriptionZh: "想法看板、分类与快速诊断入口",
-    descriptionEn: "Idea board, categories and quick diagnosis",
+    descriptionZh: "想法记录与快速诊断（3 步生成报告）",
+    descriptionEn: "Ideas and quick diagnosis (3-step report)",
     path: "/ideas",
     icon: Lightbulb,
   },
@@ -29,11 +29,11 @@ export const workspaceNavItems: WorkspaceNavItem[] = [
     key: "opportunities",
     labelZh: "机会管理",
     labelEn: "Opportunities",
-    descriptionZh: "从想法升级后的机会与深度分析",
-    descriptionEn: "Upgraded opportunities and deep analysis",
+    descriptionZh: "机会立项与 12 步深度分析、逐步打磨",
+    descriptionEn: "Opportunities and 12-step deep analysis",
     path: "/opportunities",
     icon: Target,
   },
 ];
 
-export const settingsPath = "/settings/model-center";
+export const settingsPath = "/settings";

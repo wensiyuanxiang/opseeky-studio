@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useMemo } from "react";
 import { Send, Bot, User, Sparkles, AlertCircle, RefreshCw, ArrowLeft, History } from "lucide-react";
+import { useGlobalChatOptional } from "../contexts/global-chat-context";
 import { getChatExpertByKey, getChatExperts, chatTopicPresets } from "../prompts/experts";
 import { runModelChatCompletion } from "../lib/storage-api";
 import type { ChatThread, IdeaItem, OpportunitySession } from "../types/storage";
@@ -23,6 +24,7 @@ type ChatMessage = {
 type ChatStudioProps = { isZh: boolean };
 
 export function ChatStudioView({ isZh }: ChatStudioProps) {
+  const setPageContext = useGlobalChatOptional()?.setPageContext;
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -58,6 +60,16 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
     listIdeaItems().then(setIdeas).catch(console.error);
     listOpportunitySessions().then(setOpportunities).catch(console.error);
   }, []);
+
+  useEffect(() => {
+    setPageContext?.({
+      topic: "general",
+      topicLabelZh: "对话首页",
+      topicLabelEn: "Chat",
+      summary: isZh ? "用户在与专家对话，可讨论想法、机会、产品与市场等。" : "User is chatting with experts about ideas, opportunities, product, market.",
+      personas: [],
+    });
+  }, [setPageContext, isZh]);
 
   useEffect(() => {
     if (!activeThreadId) {

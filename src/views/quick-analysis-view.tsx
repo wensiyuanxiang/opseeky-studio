@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Loader2, MessageCircle, RotateCcw, Send } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
 import { diagnosisAnalyzePrompt, diagnosisReportPrompt } from "../data/diagnosis-prompts";
 import { extractJsonObjectFromText } from "../lib/json-extract";
@@ -73,6 +74,7 @@ function buildReportSummary(report: Report, isZh: boolean) {
 export function QuickAnalysisView({ isZh }: { isZh: boolean }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const setPageContext = useGlobalChatOptional()?.setPageContext;
   const diagnosisIdParam = searchParams.get("diagnosisId");
   const prefillParam = searchParams.get("prefill");
   const [phase, setPhase] = useState<Phase>("idle");
@@ -130,10 +132,28 @@ export function QuickAnalysisView({ isZh }: { isZh: boolean }) {
       restoreDiagnosis(diagnosisIdParam).catch((unknownError) => setError(String(unknownError)));
       return;
     }
-    if (prefillParam && !rawInput) {
-      setRawInput(prefillParam);
+    if (prefillParam) {
+      try {
+        setRawInput(decodeURIComponent(prefillParam));
+      } catch {
+        setRawInput(prefillParam);
+      }
     }
   }, [diagnosisIdParam, prefillParam]);
+
+  useEffect(() => {
+    setPageContext?.({
+      topic: "quick_analysis",
+      topicLabelZh: "快速诊断",
+      topicLabelEn: "Quick Diagnosis",
+      summary: rawInput
+        ? (isZh ? "当前想法输入：\n" : "Current idea:\n") + rawInput.slice(0, 500)
+        : isZh
+          ? "用户在进行 3 步快速诊断，可讨论想法评估、问题设计、报告解读。"
+          : "User is in quick diagnosis; can discuss idea validation, questions, report.",
+      personas: [],
+    });
+  }, [setPageContext, isZh, rawInput]);
 
   const analyze = async () => {
     if (!rawInput.trim()) return;
@@ -273,7 +293,7 @@ export function QuickAnalysisView({ isZh }: { isZh: boolean }) {
           upgradedToSessionId: created.id,
         });
       }
-      navigate(`/analysis/deep?sessionId=${created.id}`);
+      navigate(`/opportunities/${created.id}`);
     } catch (unknownError) {
       setError(String(unknownError));
     }

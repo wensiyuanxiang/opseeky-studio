@@ -1,13 +1,9 @@
 import { PropsWithChildren, useMemo, useState } from "react";
-import {
-  AppWindow,
-  ChevronLeft,
-  ChevronRight,
-  Settings2,
-} from "lucide-react";
+import { ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
 import clsx from "clsx";
 
+import { GlobalChatFab } from "./global-chat-fab";
 import { settingsPath, workspaceNavItems } from "../data/workspace-nav";
 
 type WorkspaceLayoutProps = PropsWithChildren<{
@@ -21,18 +17,15 @@ export function WorkspaceLayout({ isZh, children }: WorkspaceLayoutProps) {
   const activeTitle = useMemo(() => {
     const active = workspaceNavItems.find((item) => item.path === location.pathname);
     if (active) return isZh ? active.labelZh : active.labelEn;
-    if (location.pathname.startsWith("/chat")) {
-      return isZh ? "对话首页" : "Chat";
-    }
-    if (location.pathname.startsWith("/analysis/quick")) {
-      return isZh ? "3步快速诊断" : "3-Step Quick Diagnosis";
-    }
-    if (location.pathname.startsWith("/analysis/deep")) {
-      return isZh ? "12步深入分析" : "12-Step Deep Analysis";
-    }
+    if (location.pathname.startsWith("/chat")) return isZh ? "对话首页" : "Chat";
+    if (location.pathname.startsWith("/analysis/quick")) return isZh ? "想法 · 快速诊断" : "Idea · Quick Diagnosis";
+    if (location.pathname.startsWith("/opportunities/") && location.pathname !== "/opportunities") return isZh ? "机会 · 深度分析" : "Opportunity · Deep Analysis";
     if (location.pathname === settingsPath) return isZh ? "模型设置中心" : "Model Center";
     return isZh ? "工作台" : "Workspace";
   }, [isZh, location.pathname]);
+
+  const isOpportunityOrPersonaChat = /^\/opportunities\/[^/]+(\/.*)?$/.test(location.pathname);
+  const hideMainHeader = isOpportunityOrPersonaChat;
 
   return (
     <div className="workspace-root">
@@ -52,6 +45,7 @@ export function WorkspaceLayout({ isZh, children }: WorkspaceLayoutProps) {
             <NavLink
               key={item.key}
               to={item.path}
+              end={item.path !== "/opportunities"}
               className={({ isActive }) => clsx("sidebar-link", isActive && "is-active")}
               title={collapsed ? (isZh ? item.labelZh : item.labelEn) : undefined}
             >
@@ -79,17 +73,16 @@ export function WorkspaceLayout({ isZh, children }: WorkspaceLayoutProps) {
       </aside>
 
       <main className="workspace-main">
-        <header className="workspace-header">
-          <div>
-            <p className="workspace-caption">
-              <AppWindow size={14} />
-              {isZh ? "现代创意工作台" : "Modern Creative Studio"}
-            </p>
-            <h1>{activeTitle}</h1>
-          </div>
-        </header>
-        <section className="workspace-content">{children}</section>
+        {!hideMainHeader && (
+          <header className="workspace-header workspace-header-compact">
+            <div>
+              <h1>{activeTitle}</h1>
+            </div>
+          </header>
+        )}
+        <section className={clsx("workspace-content", hideMainHeader && "workspace-content-no-header")}>{children}</section>
       </main>
+      <GlobalChatFab isZh={isZh} />
     </div>
   );
 }

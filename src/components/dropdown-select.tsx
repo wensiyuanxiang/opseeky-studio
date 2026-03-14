@@ -64,6 +64,7 @@ export function DropdownSelect({ value, onChange, options, groups, placeholder, 
                 <div className="custom-dropdown-menu">
                     {options && options.map((opt) => (
                         <button
+                            type="button"
                             key={opt.value}
                             className={`custom-dropdown-item ${opt.value === value ? "is-selected" : ""}`}
                             onClick={() => { onChange(opt.value); setIsOpen(false); }}
@@ -77,6 +78,7 @@ export function DropdownSelect({ value, onChange, options, groups, placeholder, 
                             {g.label && <div className="custom-dropdown-label">{g.label}</div>}
                             {g.options.map(opt => (
                                 <button
+                                    type="button"
                                     key={opt.value}
                                     className={`custom-dropdown-item ${opt.value === value ? "is-selected" : ""}`}
                                     onClick={() => { onChange(opt.value); setIsOpen(false); }}

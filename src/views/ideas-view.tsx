@@ -1,5 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
-import { Plus, Search, Trash2, Edit3, Save, X, Lightbulb } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { Plus, Search, Trash2, Edit3, Save, X, Lightbulb, Zap } from "lucide-react";
+import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
 import {
   createIdeaItem,
@@ -12,6 +14,8 @@ import type { IdeaItem } from "../types/storage";
 type IdeasViewProps = { isZh: boolean };
 
 export function IdeasView({ isZh }: IdeasViewProps) {
+  const navigate = useNavigate();
+  const setPageContext = useGlobalChatOptional()?.setPageContext;
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +38,18 @@ export function IdeasView({ isZh }: IdeasViewProps) {
   useEffect(() => {
     refresh();
   }, []);
+
+  useEffect(() => {
+    setPageContext?.({
+      topic: "ideas_list",
+      topicLabelZh: "想法列表",
+      topicLabelEn: "Ideas",
+      summary: isZh
+        ? "用户正在浏览想法列表，可讨论想法整理、快速诊断、机会升级等。"
+        : "User is on the ideas list; can discuss idea organization, quick diagnosis, opportunity upgrade.",
+      personas: [],
+    });
+  }, [setPageContext, isZh]);
 
   const refresh = async () => {
     setLoading(true);
@@ -121,9 +137,13 @@ export function IdeasView({ isZh }: IdeasViewProps) {
   return (
     <div className="immersive-workspace" style={{ maxWidth: 1000, margin: "0 auto", width: "100%" }}>
       <div className="glass-header" style={{ marginBottom: 32 }}>
-        <h2><Lightbulb size={24} className="tag-green tag" style={{ padding: 8, borderRadius: 12 }} /> {isZh ? "灵感库" : "Idea Vault"}</h2>
-
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+        <div>
+          <h2><Lightbulb size={24} className="tag-green tag" style={{ padding: 8, borderRadius: 12 }} /> {isZh ? "灵感库" : "Idea Vault"}</h2>
+          <p style={{ margin: "4px 0 0 0", fontSize: "0.875rem", color: "var(--text-secondary)" }}>
+            {isZh ? "创建想法后可进行快速诊断，由 AI 结合流程分析并生成报告。" : "Create ideas and run quick diagnosis; AI analyzes and generates a report."}
+          </p>
+        </div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           <div className="search-wrap">
             <Search size={16} />
             <input
@@ -133,6 +153,15 @@ export function IdeasView({ isZh }: IdeasViewProps) {
               style={{ width: 260 }}
             />
           </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => navigate("/analysis/quick")}
+          >
+            <Zap size={16} />
+            {isZh ? "快速诊断" : "Quick Diagnosis"}
+          </button>
 
           <button className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}>
             {showCreate ? <X size={16} /> : <Plus size={16} />}
@@ -252,6 +281,20 @@ export function IdeasView({ isZh }: IdeasViewProps) {
                       })()}
                     </div>
                   )}
+                </div>
+                <div className="card-actions" style={{ marginTop: 8, justifyContent: "flex-start" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                    onClick={() => {
+                      const prefill = [idea.title, idea.rawDescription].filter(Boolean).join("\n\n");
+                      navigate(prefill ? `/analysis/quick?prefill=${encodeURIComponent(prefill)}` : "/analysis/quick");
+                    }}
+                  >
+                    <Zap size={14} />
+                    {isZh ? "用此想法快速诊断" : "Quick diagnose this"}
+                  </button>
                 </div>
               </>
             )}

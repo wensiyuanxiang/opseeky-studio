@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { Navigate, HashRouter, Route, Routes } from "react-router-dom";
+import { Navigate, HashRouter, Route, Routes, useSearchParams } from "react-router-dom";
 
 import "./App.css";
+import { GlobalChatProvider } from "./contexts/global-chat-context";
 import { WorkspaceLayout } from "./components/workspace-layout";
 import {
   initStorage,
@@ -10,11 +11,18 @@ import {
 } from "./lib/storage-api";
 import type { ModelConfig, ProfileSettings } from "./types/storage";
 import { ChatStudioView } from "./views/chat-studio-view";
-import { ModelCenterView } from "./views/model-center-view";
-import { DeepAnalysisView } from "./views/deep-analysis-view";
+import { SettingsView } from "./views/settings-view";
 import { IdeasView } from "./views/ideas-view";
 import { OpportunitiesView } from "./views/opportunities-view";
+import { OpportunityDetailView } from "./views/opportunity-detail-view";
+import { PersonaChatView } from "./views/persona-chat-view";
 import { QuickAnalysisView } from "./views/quick-analysis-view";
+
+function RedirectDeepAnalysis() {
+  const [searchParams] = useSearchParams();
+  const sessionId = searchParams.get("sessionId");
+  return <Navigate to={sessionId ? `/opportunities/${sessionId}` : "/opportunities"} replace />;
+}
 
 function App() {
   const [loading, setLoading] = useState(true);
@@ -75,18 +83,21 @@ function App() {
 
   return (
     <HashRouter>
+      <GlobalChatProvider>
       <WorkspaceLayout isZh={isZh}>
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={<ChatStudioView isZh={isZh} />} />
           <Route path="/ideas" element={<IdeasView isZh={isZh} />} />
           <Route path="/opportunities" element={<OpportunitiesView isZh={isZh} />} />
+          <Route path="/opportunities/:id" element={<OpportunityDetailView isZh={isZh} />} />
+          <Route path="/opportunities/:id/persona/:personaId" element={<PersonaChatView isZh={isZh} />} />
           <Route path="/analysis/quick" element={<QuickAnalysisView isZh={isZh} />} />
-          <Route path="/analysis/deep" element={<DeepAnalysisView isZh={isZh} />} />
+          <Route path="/analysis/deep" element={<RedirectDeepAnalysis />} />
           <Route
-            path="/settings/model-center"
+            path="/settings"
             element={
-              <ModelCenterView
+              <SettingsView
                 isZh={isZh}
                 configs={configs}
                 profile={profile}
@@ -98,6 +109,7 @@ function App() {
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
       </WorkspaceLayout>
+      </GlobalChatProvider>
     </HashRouter>
   );
 }

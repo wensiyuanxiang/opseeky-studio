@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { Cpu, Languages, Plus, Save, Trash2 } from "lucide-react";
+import { Cpu, Save, Trash2, CheckCircle2 } from "lucide-react";
 
 import {
   deleteModelConfig,
@@ -7,6 +7,7 @@ import {
   upsertModelConfig,
 } from "../lib/storage-api";
 import type { ModelConfig, ProfileSettings } from "../types/storage";
+import { DropdownSelect } from "../components/dropdown-select";
 
 type ProviderPreset = {
   id: string;
@@ -20,7 +21,7 @@ const providerPresets: ProviderPreset[] = [
     id: "openai",
     label: "OpenAI",
     suggestedBaseUrl: "https://api.openai.com/v1",
-    suggestedModel: "gpt-4.1-mini",
+    suggestedModel: "gpt-4o-mini",
   },
   {
     id: "alibaba",
@@ -32,7 +33,7 @@ const providerPresets: ProviderPreset[] = [
     id: "glm",
     label: "GLM",
     suggestedBaseUrl: "https://open.bigmodel.cn/api/paas/v4",
-    suggestedModel: "glm-4.5",
+    suggestedModel: "glm-4-flash",
   },
   {
     id: "kimi",
@@ -42,14 +43,14 @@ const providerPresets: ProviderPreset[] = [
   },
   {
     id: "doubao",
-    label: "ByteDance (VolcEngine Ark)",
+    label: "ByteDance (Ark)",
     suggestedBaseUrl: "https://ark.cn-beijing.volces.com/api/v3",
-    suggestedModel: "doubao-seed-1-6-250615",
+    suggestedModel: "doubao-lite-32k",
   },
   {
     id: "custom",
-    label: "Custom Compatible API",
-    suggestedBaseUrl: "",
+    label: "Custom API",
+    suggestedBaseUrl: "https://",
     suggestedModel: "",
   },
 ];
@@ -99,12 +100,22 @@ export function ModelCenterView({
   const [error, setError] = useState<string | null>(null);
 
   const defaultConfigId = profile?.defaultModelConfigId ?? null;
-  const currentLocale = profile?.locale?.startsWith("en") ? "en-US" : "zh-CN";
 
   const formPreset = useMemo(
     () => providerPresets.find((item) => item.id === form.provider) ?? providerPresets[0],
     [form.provider],
   );
+
+  const handleProviderChange = (val: string) => {
+    const preset = providerPresets.find((item) => item.id === val);
+    setForm((current) => ({
+      ...current,
+      provider: val,
+      displayName: preset && preset.id !== "custom" ? preset.label : current.displayName,
+      baseUrl: preset ? preset.suggestedBaseUrl : current.baseUrl,
+      modelName: preset ? preset.suggestedModel : current.modelName,
+    }));
+  };
 
   const resetForm = () => {
     setForm({
@@ -121,21 +132,23 @@ export function ModelCenterView({
     event.preventDefault();
     setError(null);
     setMessage(null);
-    if (!form.displayName.trim() || !form.baseUrl.trim() || !form.modelName.trim() || !form.apiKey.trim()) {
+    if (!form.baseUrl.trim() || !form.modelName.trim() || !form.apiKey.trim()) {
       setError(
         isZh
-          ? "显示名称、Base URL、模型名和 API Key 为必填项。"
-          : "Display name, base URL, model name, and API key are required.",
+          ? "Base URL、模型名和 API Key 为必填项。"
+          : "Base URL, model name, and API key are required.",
       );
       return;
     }
+
+    const finalDisplayName = form.displayName.trim() || formPreset.label;
 
     setSaving(true);
     try {
       const result = await upsertModelConfig({
         id: form.id,
         provider: form.provider.trim(),
-        displayName: form.displayName.trim(),
+        displayName: finalDisplayName,
         baseUrl: form.baseUrl.trim(),
         modelName: form.modelName.trim(),
         apiKey: form.apiKey.trim(),
@@ -143,12 +156,25 @@ export function ModelCenterView({
       });
 
       const existingIndex = configs.findIndex((item) => item.id === result.id);
-      const nextConfigs =
-        existingIndex >= 0
-          ? configs.map((item) => (item.id === result.id ? result : item))
-          : [result, ...configs];
+      let nextConfigs = [];
+      if (existingIndex >= 0) {
+        nextConfigs = configs.map((item) => (item.id === result.id ? result : item));
+      } else {
+        nextConfigs = [result, ...configs];
+      }
       onConfigsUpdated(nextConfigs);
+
+      // Auto set as default if it's the first one
+      if (!defaultConfigId && nextConfigs.length === 1) {
+        const updatedProfile = await saveProfileSettings({
+          defaultModelConfigId: result.id,
+          locale: profile?.locale ?? "zh-CN",
+        });
+        onProfileUpdated(updatedProfile);
+      }
+
       setMessage(isZh ? "模型配置已保存。" : "Model endpoint saved.");
+      setTimeout(() => setMessage(null), 3000);
       resetForm();
     } catch (unknownError) {
       setError(String(unknownError));
@@ -174,6 +200,7 @@ export function ModelCenterView({
         onProfileUpdated(updatedProfile);
       }
       setMessage(isZh ? "模型配置已删除。" : "Model endpoint removed.");
+      setTimeout(() => setMessage(null), 3000);
     } catch (unknownError) {
       setError(String(unknownError));
     } finally {
@@ -192,24 +219,7 @@ export function ModelCenterView({
       });
       onProfileUpdated(updatedProfile);
       setMessage(isZh ? "默认模型已更新。" : "Default model updated.");
-    } catch (unknownError) {
-      setError(String(unknownError));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const switchLocale = async (locale: string) => {
-    setError(null);
-    setMessage(null);
-    setSaving(true);
-    try {
-      const updatedProfile = await saveProfileSettings({
-        defaultModelConfigId: defaultConfigId,
-        locale,
-      });
-      onProfileUpdated(updatedProfile);
-      setMessage(locale.startsWith("zh") ? "界面语言已切换为中文。" : "Language switched to English.");
+      setTimeout(() => setMessage(null), 3000);
     } catch (unknownError) {
       setError(String(unknownError));
     } finally {
@@ -218,160 +228,151 @@ export function ModelCenterView({
   };
 
   return (
-    <div className="model-center-grid">
+    <div style={{ maxWidth: 800, margin: "0 auto", display: "flex", flexDirection: "column", gap: 32 }}>
       <section className="panel">
-        <header className="panel-header">
-          <h2>{isZh ? "个人模型中心" : "Personal Model Center"}</h2>
-          <p>
+        <div className="form-header-group">
+          <h3 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <Cpu size={20} className="tag-green tag" style={{ padding: 6, borderRadius: 8 }} />
+            {isZh ? "添加 AI 模型" : "Add AI Model"}
+          </h3>
+          <p style={{ marginTop: 8 }}>
             {isZh
-              ? "配置主流厂商或任意 OpenAI 兼容接口。Key 仅保存在本地 SQLite。"
-              : "Configure major providers or any OpenAI-compatible endpoint. Keys stay in local SQLite."}
+              ? "配置主流厂商或兼容接口，一键填入常用提供商模板，Key 仅保存在本地。"
+              : "Configure AI providers or custom endpoints. Keys are stored locally."}
           </p>
-        </header>
+        </div>
 
-        <form className="settings-form" onSubmit={upsert}>
-          <label>
-            <span className="label-with-icon">
-              <Languages size={14} />
-              {isZh ? "界面语言" : "Language"}
-            </span>
-            <select
-              value={currentLocale}
-              onChange={(event) => switchLocale(event.target.value)}
-              disabled={saving}
-            >
-              <option value="zh-CN">中文（默认）</option>
-              <option value="en-US">English</option>
-            </select>
-          </label>
+        <form className="form-group" onSubmit={upsert}>
+          <div className="form-grid form-grid-2" style={{ marginBottom: 16 }}>
+            <div className="form-group">
+              <label>
+                <span className="form-control-label">{isZh ? "供应商" : "Provider"}</span>
+                <div style={{ background: "var(--bg-panel)", border: "1px solid var(--line-strong)", borderRadius: "var(--radius-md)", display: "flex", padding: 6 }}>
+                  <DropdownSelect
+                    value={form.provider}
+                    onChange={handleProviderChange}
+                    options={providerPresets.map(p => ({ value: p.id, label: p.label }))}
+                    className="w-full"
+                  />
+                </div>
+              </label>
+            </div>
+            <div className="form-group">
+              <label>
+                <span className="form-control-label">{isZh ? "显示名称 (可选)" : "Display Name (Optional)"}</span>
+                <input
+                  value={form.displayName}
+                  onChange={(event) => setForm((current) => ({ ...current, displayName: event.target.value }))}
+                  placeholder={formPreset?.label || (isZh ? "自定义名称" : "Custom Name")}
+                />
+              </label>
+            </div>
+          </div>
 
-          <label>
-            {isZh ? "供应商" : "Provider"}
-            <select
-              value={form.provider}
-              onChange={(event) => {
-                const value = event.target.value;
-                const preset = providerPresets.find((item) => item.id === value);
-                setForm((current) => ({
-                  ...current,
-                  provider: value,
-                  baseUrl: preset ? preset.suggestedBaseUrl : current.baseUrl,
-                  modelName: preset ? preset.suggestedModel : current.modelName,
-                }));
-              }}
-            >
-              {providerPresets.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="form-group" style={{ marginBottom: 16 }}>
+            <label>
+              <span className="form-control-label">API Key <span className="required-star">*</span></span>
+              <input
+                value={form.apiKey}
+                onChange={(event) => setForm((current) => ({ ...current, apiKey: event.target.value }))}
+                type="password"
+                placeholder="sk-..."
+                style={{ fontFamily: "monospace" }}
+              />
+            </label>
+          </div>
 
-          <label>
-            {isZh ? "显示名称" : "Display Name"}
-            <input
-              value={form.displayName}
-              onChange={(event) => setForm((current) => ({ ...current, displayName: event.target.value }))}
-              placeholder={isZh ? "例如：OpenAI 生产环境" : "e.g. OpenAI Production"}
-            />
-          </label>
+          <div className="form-grid form-grid-2" style={{ marginBottom: 16 }}>
+            <div className="form-group">
+              <label>
+                <span className="form-control-label">Base URL <span className="required-star">*</span></span>
+                <input
+                  value={form.baseUrl}
+                  onChange={(event) => setForm((current) => ({ ...current, baseUrl: event.target.value }))}
+                  placeholder="https://api.example.com/v1"
+                />
+              </label>
+            </div>
+            <div className="form-group">
+              <label>
+                <span className="form-control-label">{isZh ? "模型名称" : "Model Name"} <span className="required-star">*</span></span>
+                <input
+                  value={form.modelName}
+                  onChange={(event) => setForm((current) => ({ ...current, modelName: event.target.value }))}
+                  placeholder="model-id"
+                />
+              </label>
+            </div>
+          </div>
 
-          <label>
-            Base URL
-            <input
-              value={form.baseUrl}
-              onChange={(event) => setForm((current) => ({ ...current, baseUrl: event.target.value }))}
-              placeholder="https://api.example.com/v1"
-            />
-          </label>
+          {error && <div className="error-text" style={{ marginBottom: 16 }}>{error}</div>}
 
-          <label>
-            {isZh ? "模型名称" : "Model Name"}
-            <input
-              value={form.modelName}
-              onChange={(event) => setForm((current) => ({ ...current, modelName: event.target.value }))}
-              placeholder="model-id"
-            />
-          </label>
-
-          <label>
-            API Key
-            <input
-              value={form.apiKey}
-              onChange={(event) => setForm((current) => ({ ...current, apiKey: event.target.value }))}
-              type="password"
-              placeholder="sk-..."
-            />
-          </label>
-
-          <label className="checkbox-line">
-            <input
-              type="checkbox"
-              checked={form.isEnabled}
-              onChange={(event) => setForm((current) => ({ ...current, isEnabled: event.target.checked }))}
-            />
-            <span>{isZh ? "启用该配置" : "Enabled"}</span>
-          </label>
-
-          <div className="form-actions">
-            <button type="submit" disabled={saving} className="primary">
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 16, marginTop: 24 }}>
+            <button type="button" className="btn btn-ghost" disabled={saving} onClick={resetForm}>
+              {isZh ? "清空重填" : "Reset"}
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={saving || !form.apiKey}>
               <Save size={16} />
               {isZh ? "保存配置" : "Save Endpoint"}
             </button>
-            <button type="button" disabled={saving} onClick={resetForm}>
-              <Plus size={16} />
-              {isZh ? "新建" : "New"}
-            </button>
+            {message && <span className="ok-text" style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--ok)", fontSize: "0.9rem", position: "absolute", left: 32 }}><CheckCircle2 size={16} /> {message}</span>}
           </div>
-          {error ? <p className="error-text">{error}</p> : null}
-          {message ? <p className="ok-text">{message}</p> : null}
         </form>
       </section>
 
       <section className="panel">
-        <header className="panel-header">
-          <h2>{isZh ? "已配置模型" : "Configured Endpoints"}</h2>
+        <div className="form-header-group">
+          <h3>{isZh ? "已配置模型" : "Configured Endpoints"}</h3>
           <p>
             {isZh
-              ? `${configs.length} 个接口可用于快速诊断和深入分析。`
-              : `${configs.length} endpoint(s) ready for quick and deep analysis workflows.`}
+              ? `${configs.length} 个本地可用模型。`
+              : `${configs.length} local endpoint(s) available.`}
           </p>
-        </header>
+        </div>
 
         {configs.length === 0 ? (
-          <div className="empty-state">
-            <Cpu size={20} />
-            <span>{isZh ? "还没有模型配置，请先新增一个。" : "No model endpoint yet. Add one from the form."}</span>
+          <div style={{ textAlign: "center", padding: "40px 0", color: "var(--text-muted)" }}>
+            <Cpu size={32} style={{ opacity: 0.5, marginBottom: 12 }} />
+            <p>{isZh ? "还没有配置任何模型，请在上方添加。" : "No model endpoint yet. Add one above."}</p>
           </div>
         ) : (
-          <ul className="config-list">
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {configs.map((item) => (
-              <li key={item.id} className="config-item">
-                <div className="config-title-row">
-                  <h3>{item.displayName}</h3>
-                  {defaultConfigId === item.id ? <span className="tag">{isZh ? "默认" : "Default"}</span> : null}
+              <div key={item.id} style={{ border: "1px solid var(--line)", borderRadius: "var(--radius-md)", padding: 16, display: "flex", justifyContent: "space-between", alignItems: "center", background: defaultConfigId === item.id ? "var(--bg-soft)" : "transparent" }}>
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+                    <h4 style={{ margin: 0, fontSize: "1.05rem", fontWeight: 600, color: "var(--text-primary)" }}>{item.displayName}</h4>
+                    {defaultConfigId === item.id && <span className="tag tag-green">{isZh ? "当前默认" : "Default"}</span>}
+                  </div>
+                  <div style={{ fontSize: "0.85rem", color: "var(--text-secondary)", display: "flex", gap: 16 }}>
+                    <span>{item.provider.toUpperCase()}</span>
+                    <span>{item.modelName}</span>
+                    <span style={{ fontFamily: "monospace", opacity: 0.7 }}>{maskKey(item.apiKey)}</span>
+                  </div>
                 </div>
-                <p>{item.provider.toUpperCase()} · {item.modelName}</p>
-                <p>{item.baseUrl}</p>
-                <p>API Key: {maskKey(item.apiKey)}</p>
-                <div className="config-actions">
+                <div style={{ display: "flex", gap: 8 }}>
                   <button
                     type="button"
                     onClick={() => setDefault(item.id)}
                     disabled={saving || defaultConfigId === item.id}
-                    className="primary"
+                    className={`btn ${defaultConfigId === item.id ? "btn-ghost" : "btn-secondary"}`}
+                    style={{ padding: "6px 12px", fontSize: "0.85rem" }}
                   >
-                    {isZh ? "设为默认" : "Set as Default"}
+                    {isZh ? "设为默认" : "Set Default"}
                   </button>
-                  <button type="button" onClick={() => removeConfig(item.id)} disabled={saving}>
+                  <button
+                    type="button"
+                    onClick={() => removeConfig(item.id)}
+                    disabled={saving}
+                    className="btn btn-ghost"
+                    style={{ padding: "6px 12px", color: "var(--danger)" }}
+                  >
                     <Trash2 size={16} />
-                    {isZh ? "删除" : "Remove"}
                   </button>
                 </div>
-              </li>
+              </div>
             ))}
-          </ul>
+          </div>
         )}
       </section>
     </div>
