@@ -1,4 +1,4 @@
-# OpSeeky Desktop (Scaffold)
+# OpSeeky Desktop
 
 Desktop-first opportunity management workspace built with:
 
@@ -9,8 +9,11 @@ Desktop-first opportunity management workspace built with:
 ## Current Scope
 
 - Expandable/collapsible sidebar workspace layout
-- Modules: idea management, creativity management, opportunity workspace
-- Analysis entries: 3-step quick validation and 12-step deep analysis (UI placeholders wired)
+- Modules: idea management, opportunity workspace
+- Default locale: Chinese (`zh-CN`), switchable to English in settings
+- Analysis entries:
+  - 3-step quick diagnosis: input -> dynamic questions -> report -> upgrade to opportunity
+  - 12-step deep analysis: phase-based step cards with per-step model execution
 - Personal model center with local model endpoint CRUD:
   - OpenAI
   - Alibaba DashScope
@@ -18,14 +21,18 @@ Desktop-first opportunity management workspace built with:
   - Kimi
   - ByteDance Ark
   - Custom compatible API
+- Local command layer implemented:
+  - Model chat completion
+  - Idea/opportunity/diagnosis CRUD
 - Local storage schema prepared for future web sync (`cloud_id`, `sync_status`, `sync_version`)
 
-## Run
+## Debug (Development)
 
 ```bash
 pnpm install
 pnpm tauri dev
 ```
+
 
 ## Build Checks
 
@@ -33,10 +40,3 @@ pnpm tauri dev
 pnpm build
 cd src-tauri && cargo check
 ```
-
-## Next Integration Steps
-
-1. Port S12 quick diagnosis pages into `/analysis/quick`.
-2. Port phase cards and step orchestration UI into `/analysis/deep`.
-3. Add Rust-side AI gateway command that routes calls using default model config.
-4. Add sync service layer for local SQLite <-> web API.

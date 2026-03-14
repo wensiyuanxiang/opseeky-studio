@@ -1,5 +1,5 @@
 import { FormEvent, useMemo, useState } from "react";
-import { Cpu, Plus, Save, Trash2 } from "lucide-react";
+import { Cpu, Languages, Plus, Save, Trash2 } from "lucide-react";
 
 import {
   deleteModelConfig,
@@ -55,6 +55,7 @@ const providerPresets: ProviderPreset[] = [
 ];
 
 type ModelCenterViewProps = {
+  isZh: boolean;
   configs: ModelConfig[];
   profile: ProfileSettings | null;
   onConfigsUpdated: (configs: ModelConfig[]) => void;
@@ -86,6 +87,7 @@ function maskKey(key: string) {
 }
 
 export function ModelCenterView({
+  isZh,
   configs,
   profile,
   onConfigsUpdated,
@@ -97,6 +99,7 @@ export function ModelCenterView({
   const [error, setError] = useState<string | null>(null);
 
   const defaultConfigId = profile?.defaultModelConfigId ?? null;
+  const currentLocale = profile?.locale?.startsWith("en") ? "en-US" : "zh-CN";
 
   const formPreset = useMemo(
     () => providerPresets.find((item) => item.id === form.provider) ?? providerPresets[0],
@@ -119,7 +122,11 @@ export function ModelCenterView({
     setError(null);
     setMessage(null);
     if (!form.displayName.trim() || !form.baseUrl.trim() || !form.modelName.trim() || !form.apiKey.trim()) {
-      setError("Display name, base URL, model name, and API key are required.");
+      setError(
+        isZh
+          ? "显示名称、Base URL、模型名和 API Key 为必填项。"
+          : "Display name, base URL, model name, and API key are required.",
+      );
       return;
     }
 
@@ -141,7 +148,7 @@ export function ModelCenterView({
           ? configs.map((item) => (item.id === result.id ? result : item))
           : [result, ...configs];
       onConfigsUpdated(nextConfigs);
-      setMessage("Model endpoint saved.");
+      setMessage(isZh ? "模型配置已保存。" : "Model endpoint saved.");
       resetForm();
     } catch (unknownError) {
       setError(String(unknownError));
@@ -159,14 +166,14 @@ export function ModelCenterView({
       const nextConfigs = configs.filter((item) => item.id !== id);
       onConfigsUpdated(nextConfigs);
 
-      if (defaultConfigId === id && profile) {
+      if (defaultConfigId === id) {
         const updatedProfile = await saveProfileSettings({
           defaultModelConfigId: null,
-          locale: profile.locale,
+          locale: profile?.locale ?? "zh-CN",
         });
         onProfileUpdated(updatedProfile);
       }
-      setMessage("Model endpoint removed.");
+      setMessage(isZh ? "模型配置已删除。" : "Model endpoint removed.");
     } catch (unknownError) {
       setError(String(unknownError));
     } finally {
@@ -175,17 +182,34 @@ export function ModelCenterView({
   };
 
   const setDefault = async (id: string) => {
-    if (!profile) return;
     setError(null);
     setMessage(null);
     setSaving(true);
     try {
       const updatedProfile = await saveProfileSettings({
         defaultModelConfigId: id,
-        locale: profile.locale,
+        locale: profile?.locale ?? "zh-CN",
       });
       onProfileUpdated(updatedProfile);
-      setMessage("Default model updated.");
+      setMessage(isZh ? "默认模型已更新。" : "Default model updated.");
+    } catch (unknownError) {
+      setError(String(unknownError));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const switchLocale = async (locale: string) => {
+    setError(null);
+    setMessage(null);
+    setSaving(true);
+    try {
+      const updatedProfile = await saveProfileSettings({
+        defaultModelConfigId: defaultConfigId,
+        locale,
+      });
+      onProfileUpdated(updatedProfile);
+      setMessage(locale.startsWith("zh") ? "界面语言已切换为中文。" : "Language switched to English.");
     } catch (unknownError) {
       setError(String(unknownError));
     } finally {
@@ -197,13 +221,32 @@ export function ModelCenterView({
     <div className="model-center-grid">
       <section className="panel">
         <header className="panel-header">
-          <h2>Personal Model Center</h2>
-          <p>Configure major providers or any OpenAI-compatible endpoint. Keys stay in local SQLite.</p>
+          <h2>{isZh ? "个人模型中心" : "Personal Model Center"}</h2>
+          <p>
+            {isZh
+              ? "配置主流厂商或任意 OpenAI 兼容接口。Key 仅保存在本地 SQLite。"
+              : "Configure major providers or any OpenAI-compatible endpoint. Keys stay in local SQLite."}
+          </p>
         </header>
 
         <form className="settings-form" onSubmit={upsert}>
           <label>
-            Provider
+            <span className="label-with-icon">
+              <Languages size={14} />
+              {isZh ? "界面语言" : "Language"}
+            </span>
+            <select
+              value={currentLocale}
+              onChange={(event) => switchLocale(event.target.value)}
+              disabled={saving}
+            >
+              <option value="zh-CN">中文（默认）</option>
+              <option value="en-US">English</option>
+            </select>
+          </label>
+
+          <label>
+            {isZh ? "供应商" : "Provider"}
             <select
               value={form.provider}
               onChange={(event) => {
@@ -226,11 +269,11 @@ export function ModelCenterView({
           </label>
 
           <label>
-            Display Name
+            {isZh ? "显示名称" : "Display Name"}
             <input
               value={form.displayName}
               onChange={(event) => setForm((current) => ({ ...current, displayName: event.target.value }))}
-              placeholder="e.g. OpenAI Production"
+              placeholder={isZh ? "例如：OpenAI 生产环境" : "e.g. OpenAI Production"}
             />
           </label>
 
@@ -244,7 +287,7 @@ export function ModelCenterView({
           </label>
 
           <label>
-            Model Name
+            {isZh ? "模型名称" : "Model Name"}
             <input
               value={form.modelName}
               onChange={(event) => setForm((current) => ({ ...current, modelName: event.target.value }))}
@@ -268,17 +311,17 @@ export function ModelCenterView({
               checked={form.isEnabled}
               onChange={(event) => setForm((current) => ({ ...current, isEnabled: event.target.checked }))}
             />
-            <span>Enabled</span>
+            <span>{isZh ? "启用该配置" : "Enabled"}</span>
           </label>
 
           <div className="form-actions">
             <button type="submit" disabled={saving} className="primary">
               <Save size={16} />
-              Save Endpoint
+              {isZh ? "保存配置" : "Save Endpoint"}
             </button>
             <button type="button" disabled={saving} onClick={resetForm}>
               <Plus size={16} />
-              New
+              {isZh ? "新建" : "New"}
             </button>
           </div>
           {error ? <p className="error-text">{error}</p> : null}
@@ -288,14 +331,18 @@ export function ModelCenterView({
 
       <section className="panel">
         <header className="panel-header">
-          <h2>Configured Endpoints</h2>
-          <p>{configs.length} endpoint(s) ready for quick and deep analysis workflows.</p>
+          <h2>{isZh ? "已配置模型" : "Configured Endpoints"}</h2>
+          <p>
+            {isZh
+              ? `${configs.length} 个接口可用于快速诊断和深入分析。`
+              : `${configs.length} endpoint(s) ready for quick and deep analysis workflows.`}
+          </p>
         </header>
 
         {configs.length === 0 ? (
           <div className="empty-state">
             <Cpu size={20} />
-            <span>No model endpoint yet. Add one from the form.</span>
+            <span>{isZh ? "还没有模型配置，请先新增一个。" : "No model endpoint yet. Add one from the form."}</span>
           </div>
         ) : (
           <ul className="config-list">
@@ -303,7 +350,7 @@ export function ModelCenterView({
               <li key={item.id} className="config-item">
                 <div className="config-title-row">
                   <h3>{item.displayName}</h3>
-                  {defaultConfigId === item.id ? <span className="tag">Default</span> : null}
+                  {defaultConfigId === item.id ? <span className="tag">{isZh ? "默认" : "Default"}</span> : null}
                 </div>
                 <p>{item.provider.toUpperCase()} · {item.modelName}</p>
                 <p>{item.baseUrl}</p>
@@ -315,11 +362,11 @@ export function ModelCenterView({
                     disabled={saving || defaultConfigId === item.id}
                     className="primary"
                   >
-                    Set as Default
+                    {isZh ? "设为默认" : "Set as Default"}
                   </button>
                   <button type="button" onClick={() => removeConfig(item.id)} disabled={saving}>
                     <Trash2 size={16} />
-                    Remove
+                    {isZh ? "删除" : "Remove"}
                   </button>
                 </div>
               </li>
