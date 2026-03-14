@@ -18,7 +18,6 @@ import { QuickAnalysisView } from "./views/quick-analysis-view";
 
 function App() {
   const [loading, setLoading] = useState(true);
-  const [bootDbPath, setBootDbPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [configs, setConfigs] = useState<ModelConfig[]>([]);
   const [profile, setProfile] = useState<ProfileSettings | null>(null);
@@ -29,13 +28,12 @@ function App() {
     let mounted = true;
     async function bootstrap() {
       try {
-        const storage = await initStorage();
+        await initStorage();
         const [modelConfigs, profileSettings] = await Promise.all([
           listModelConfigs(),
           loadProfileSettings(),
         ]);
         if (!mounted) return;
-        setBootDbPath(storage.dbPath);
         setConfigs(modelConfigs);
         setProfile(profileSettings);
       } catch (unknownError) {
@@ -77,7 +75,7 @@ function App() {
 
   return (
     <HashRouter>
-      <WorkspaceLayout bootDbPath={bootDbPath} isZh={isZh}>
+      <WorkspaceLayout isZh={isZh}>
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={<ChatStudioView isZh={isZh} />} />

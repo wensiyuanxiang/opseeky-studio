@@ -3,8 +3,6 @@ import {
   AppWindow,
   ChevronLeft,
   ChevronRight,
-  Database,
-  PanelLeftClose,
   Settings2,
 } from "lucide-react";
 import { NavLink, useLocation } from "react-router-dom";
@@ -13,11 +11,10 @@ import clsx from "clsx";
 import { settingsPath, workspaceNavItems } from "../data/workspace-nav";
 
 type WorkspaceLayoutProps = PropsWithChildren<{
-  bootDbPath: string | null;
   isZh: boolean;
 }>;
 
-export function WorkspaceLayout({ bootDbPath, isZh, children }: WorkspaceLayoutProps) {
+export function WorkspaceLayout({ isZh, children }: WorkspaceLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
   const location = useLocation();
 
@@ -89,16 +86,6 @@ export function WorkspaceLayout({ bootDbPath, isZh, children }: WorkspaceLayoutP
               {isZh ? "现代创意工作台" : "Modern Creative Studio"}
             </p>
             <h1>{activeTitle}</h1>
-          </div>
-          <div className="workspace-header-meta">
-            <span>
-              <PanelLeftClose size={14} />
-              {isZh ? `侧边栏${collapsed ? "已折叠" : "已展开"}` : `Sidebar ${collapsed ? "Collapsed" : "Expanded"}`}
-            </span>
-            <span title={bootDbPath ?? (isZh ? "数据库路径不可用" : "Database path unavailable")}>
-              <Database size={14} />
-              {isZh ? "SQLite 就绪" : "SQLite Ready"}
-            </span>
           </div>
         </header>
         <section className="workspace-content">{children}</section>

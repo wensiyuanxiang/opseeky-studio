@@ -167,14 +167,14 @@ export function DeepAnalysisView({ isZh }: DeepAnalysisViewProps) {
       const scoreOverall =
         stepNum === 7
           ? (() => {
-              const value = result.score_overall;
-              if (typeof value === "number") return Math.round(value);
-              if (typeof value === "string") {
-                const n = Number(value);
-                return Number.isFinite(n) ? Math.round(n) : selectedSession.scoreOverall;
-              }
-              return selectedSession.scoreOverall;
-            })()
+            const value = result.score_overall;
+            if (typeof value === "number") return Math.round(value);
+            if (typeof value === "string") {
+              const n = Number(value);
+              return Number.isFinite(n) ? Math.round(n) : selectedSession.scoreOverall;
+            }
+            return selectedSession.scoreOverall;
+          })()
           : selectedSession.scoreOverall;
 
       const updated = await updateOpportunitySession({
@@ -204,7 +204,7 @@ export function DeepAnalysisView({ isZh }: DeepAnalysisViewProps) {
               : "Runs in Phase 1 / 2 / 3 and generates structured outputs step by step."}
           </p>
         </header>
-        <form className="inline-form" onSubmit={createSession}>
+        <form className="form-group" onSubmit={createSession}>
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -226,7 +226,7 @@ export function DeepAnalysisView({ isZh }: DeepAnalysisViewProps) {
             onChange={(event) => setRawProblem(event.target.value)}
             placeholder={isZh ? "核心问题" : "Core problem"}
           />
-          <button type="submit" className="primary" disabled={!title.trim()}>
+          <button type="submit" className="btn btn-primary" disabled={!title.trim()}>
             <Plus size={16} />
             {isZh ? "创建分析会话" : "Create Analysis Session"}
           </button>
@@ -246,12 +246,12 @@ export function DeepAnalysisView({ isZh }: DeepAnalysisViewProps) {
                 : `${sessions.length} session(s)`}
           </p>
         </header>
-        <div className="session-list">
+        <div className="item-list" style={{ display: "grid", gap: "8px", maxHeight: "200px", overflow: "auto" }}>
           {sessions.map((item) => (
             <button
               type="button"
               key={item.id}
-              className={`session-chip ${selectedSessionId === item.id ? "is-active" : ""}`}
+              className={`list-item ${selectedSessionId === item.id ? "is-active" : ""}`}
               onClick={() => {
                 setSelectedSessionId(item.id);
                 setSearchParams({ sessionId: item.id });
@@ -282,20 +282,20 @@ export function DeepAnalysisView({ isZh }: DeepAnalysisViewProps) {
             </p>
           </header>
 
-          <div className="deep-step-grid">
+          <div className="process-grid">
             {deepAnalysisSteps.map((step) => {
               const stepValue = sessionData[step.key];
               const finished = stepValue != null;
               return (
-                <article className={`deep-step-card ${finished ? "is-finished" : ""}`} key={step.key}>
+                <article className={`process-card ${finished ? "is-finished" : ""}`} key={step.key}>
                   <header>
-                    <span className="small-tag">Phase {step.phase}</span>
+                    <span className="tag tag-gray">Phase {step.phase}</span>
                     <h3>
                       Step {step.stepNum} · {isZh ? step.titleZh : step.titleEn}
                     </h3>
                     <p>{isZh ? step.titleEn : step.titleZh}</p>
                   </header>
-                  <div className="deep-step-body">
+                  <div className="process-body">
                     {finished ? (
                       <pre>{valueToText(stepValue)}</pre>
                     ) : (
@@ -309,7 +309,7 @@ export function DeepAnalysisView({ isZh }: DeepAnalysisViewProps) {
                   <footer>
                     <button
                       type="button"
-                      className="primary"
+                      className="btn btn-primary"
                       onClick={() => runStep(step.stepNum)}
                       disabled={runningStep != null}
                     >

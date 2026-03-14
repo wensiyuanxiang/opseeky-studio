@@ -1,17 +1,5 @@
-import { FormEvent, useEffect, useMemo, useState } from "react";
-import {
-  ArrowRight,
-  Check,
-  Lightbulb,
-  Pencil,
-  Plus,
-  Search,
-  Sparkles,
-  Tag,
-  Trash2,
-  X,
-} from "lucide-react";
-import { useNavigate } from "react-router-dom";
+import { FormEvent, useEffect, useState } from "react";
+import { Plus, Search, Trash2, Edit3, Save, X, Lightbulb } from "lucide-react";
 
 import {
   createIdeaItem,
@@ -21,517 +9,261 @@ import {
 } from "../lib/storage-api";
 import type { IdeaItem } from "../types/storage";
 
-type IdeasViewProps = {
-  isZh: boolean;
-};
-
-function parseTags(tagsJson: string): string[] {
-  try {
-    const parsed = JSON.parse(tagsJson) as unknown;
-    if (Array.isArray(parsed)) {
-      return parsed
-        .map((item) => String(item).trim())
-        .filter(Boolean)
-        .filter((value, index, array) => array.indexOf(value) === index);
-    }
-  } catch {
-    // ignore parse failure
-  }
-  return [];
-}
-
-function toTagsJson(tags: string[]) {
-  return JSON.stringify(tags);
-}
-
-function formatDate(input: string, isZh: boolean) {
-  return new Date(input).toLocaleString(isZh ? "zh-CN" : "en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
+type IdeasViewProps = { isZh: boolean };
 
 export function IdeasView({ isZh }: IdeasViewProps) {
-  const navigate = useNavigate();
-  const [items, setItems] = useState<IdeaItem[]>([]);
+  const [ideas, setIdeas] = useState<IdeaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null);
-  const [listQuery, setListQuery] = useState("");
-  const [boardQuery, setBoardQuery] = useState("");
-  const [selectedCategory, setSelectedCategory] = useState("all");
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingTitle, setEditingTitle] = useState("");
+
+  // Form states
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [tagsInput, setTagsInput] = useState("");
+  const [tags, setTags] = useState("");
 
-  const itemsWithTags = useMemo(
-    () =>
-      items
-        .map((item) => ({
-          ...item,
-          tags: parseTags(item.tagsJson),
-        }))
-        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),
-    [items],
-  );
+  const [searchKw, setSearchKw] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
 
-  const categories = useMemo(() => {
-    const counter = new Map<string, number>();
-    itemsWithTags.forEach((item) => {
-      item.tags.forEach((tag) => {
-        counter.set(tag, (counter.get(tag) ?? 0) + 1);
-      });
-    });
-    return Array.from(counter.entries()).sort((a, b) => b[1] - a[1]);
-  }, [itemsWithTags]);
+  const [editTitle, setEditTitle] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editTags, setEditTags] = useState("");
 
-  const selectedIdea = useMemo(
-    () => itemsWithTags.find((item) => item.id === selectedIdeaId) ?? null,
-    [itemsWithTags, selectedIdeaId],
-  );
+  // Create visibility toggle
+  const [showCreate, setShowCreate] = useState(false);
 
-  const listItems = useMemo(() => {
-    const query = listQuery.trim().toLowerCase();
-    return itemsWithTags.filter((item) => {
-      if (query.length === 0) return true;
-      return (
-        item.title.toLowerCase().includes(query) ||
-        item.rawDescription.toLowerCase().includes(query) ||
-        item.tags.some((tag) => tag.toLowerCase().includes(query))
-      );
-    });
-  }, [itemsWithTags, listQuery]);
-
-  const boardItems = useMemo(() => {
-    const query = boardQuery.trim().toLowerCase();
-    return itemsWithTags.filter((item) => {
-      const matchesCategory =
-        selectedCategory === "all" || item.tags.includes(selectedCategory);
-      const matchesQuery =
-        query.length === 0 ||
-        item.title.toLowerCase().includes(query) ||
-        item.rawDescription.toLowerCase().includes(query) ||
-        item.tags.some((tag) => tag.toLowerCase().includes(query));
-      return matchesCategory && matchesQuery;
-    });
-  }, [itemsWithTags, boardQuery, selectedCategory]);
+  useEffect(() => {
+    refresh();
+  }, []);
 
   const refresh = async () => {
     setLoading(true);
     setError(null);
     try {
       const rows = await listIdeaItems();
-      setItems(rows);
-      setSelectedIdeaId((current) => {
-        if (rows.length === 0) return null;
-        if (current && rows.some((item) => item.id === current)) return current;
-        return rows[0].id;
-      });
-    } catch (unknownError) {
-      setError(String(unknownError));
+      setIdeas(rows);
+    } catch (e) {
+      setError(String(e));
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    refresh();
-  }, []);
-
-  useEffect(() => {
-    if (itemsWithTags.length === 0) {
-      if (selectedIdeaId != null) {
-        setSelectedIdeaId(null);
-      }
-      return;
-    }
-    if (!selectedIdeaId || !itemsWithTags.some((item) => item.id === selectedIdeaId)) {
-      setSelectedIdeaId(itemsWithTags[0].id);
-    }
-  }, [itemsWithTags, selectedIdeaId]);
-
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleCreate = async (e: FormEvent) => {
+    e.preventDefault();
     if (!title.trim()) return;
-    setCreating(true);
-    setError(null);
     try {
-      const created = await createIdeaItem({
+      const row = await createIdeaItem({
         title: title.trim(),
         rawDescription: description.trim(),
-        tagsJson: toTagsJson(
-          tagsInput
-            .split(",")
-            .map((item) => item.trim())
-            .filter(Boolean),
-        ),
+        tagsJson: tags.trim() ? JSON.stringify(tags.split(",").map(t => t.trim())) : undefined,
       });
-      setItems((current) => [created, ...current]);
-      setSelectedIdeaId(created.id);
+      setIdeas([row, ...ideas]);
       setTitle("");
       setDescription("");
-      setTagsInput("");
-      setIsCreateOpen(false);
-    } catch (unknownError) {
-      setError(String(unknownError));
-    } finally {
-      setCreating(false);
+      setTags("");
+      setShowCreate(false);
+    } catch (e) {
+      setError(String(e));
     }
   };
 
-  const startEditing = (item: IdeaItem) => {
-    setEditingId(item.id);
-    setEditingTitle(item.title);
+  const startEdit = (idea: IdeaItem) => {
+    setEditingId(idea.id);
+    setEditTitle(idea.title);
+    setEditDescription(idea.rawDescription || "");
+
+    let currentTags = "";
+    if (idea.tagsJson) {
+      try {
+        const parsed = JSON.parse(idea.tagsJson);
+        if (Array.isArray(parsed)) currentTags = parsed.join(", ");
+      } catch (e) { /* ignore */ }
+    }
+    setEditTags(currentTags);
   };
 
-  const cancelEditing = () => {
+  const cancelEdit = () => {
     setEditingId(null);
-    setEditingTitle("");
   };
 
-  const saveTitle = async (id: string) => {
-    if (!editingTitle.trim()) return;
-    setError(null);
+  const saveEdit = async () => {
+    if (!editingId || !editTitle.trim()) return;
     try {
-      const updated = await updateIdeaItem({ id, title: editingTitle.trim() });
-      setItems((current) => current.map((item) => (item.id === id ? updated : item)));
+      const updated = await updateIdeaItem({
+        id: editingId,
+        title: editTitle.trim(),
+        rawDescription: editDescription.trim(),
+        tagsJson: editTags.trim() ? JSON.stringify(editTags.split(",").map(t => t.trim())) : undefined
+      });
+      setIdeas(curr => curr.map(item => item.id === editingId ? updated : item));
       setEditingId(null);
-      setEditingTitle("");
-    } catch (unknownError) {
-      setError(String(unknownError));
+    } catch (e) {
+      setError(String(e));
     }
   };
 
-  const remove = async (id: string) => {
-    setError(null);
+  const removeIdea = async (id: string) => {
+    if (!confirm(isZh ? "确定删除此想法吗？" : "Delete this idea?")) return;
     try {
       await deleteIdeaItem(id);
-      setItems((current) => current.filter((item) => item.id !== id));
-      setSelectedIdeaId((current) => (current === id ? null : current));
-      if (editingId === id) {
-        cancelEditing();
-      }
-    } catch (unknownError) {
-      setError(String(unknownError));
+      setIdeas(curr => curr.filter(i => i.id !== id));
+    } catch (e) {
+      setError(String(e));
     }
   };
 
-  const openQuickDiagnosis = (item?: { title: string; rawDescription: string }) => {
-    const selected = item ?? selectedIdea;
-    if (!selected) {
-      navigate("/analysis/quick");
-      return;
-    }
-    const prefill = [selected.title, selected.rawDescription].filter(Boolean).join("\n");
-    navigate(`/analysis/quick?prefill=${encodeURIComponent(prefill)}`);
-  };
+  const filtered = ideas.filter(i => {
+    if (!searchKw) return true;
+    const kw = searchKw.toLowerCase();
+    return i.title.toLowerCase().includes(kw) || i.rawDescription?.toLowerCase().includes(kw) || i.tagsJson?.toLowerCase().includes(kw);
+  });
 
   return (
-    <div className="workspace-stack">
-      <section className="collection-shell">
-        <aside className="panel collection-sidebar collection-sidebar-management">
-          <header className="collection-sidebar-head">
-            <div>
-              <h2>{isZh ? "想法列表" : "Idea List"}</h2>
-              <p>{isZh ? `${items.length} 条想法记录` : `${items.length} saved ideas`}</p>
-            </div>
-          </header>
+    <div className="immersive-workspace" style={{ maxWidth: 1000, margin: "0 auto", width: "100%" }}>
+      <div className="glass-header" style={{ marginBottom: 32 }}>
+        <h2><Lightbulb size={24} className="tag-green tag" style={{ padding: 8, borderRadius: 12 }} /> {isZh ? "灵感库" : "Idea Vault"}</h2>
 
-          <label className="search-box">
-            <Search size={14} />
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <div className="search-wrap">
+            <Search size={16} />
             <input
-              value={listQuery}
-              onChange={(event) => setListQuery(event.target.value)}
-              placeholder={isZh ? "检索标题、描述、标签" : "Search title, description, tags"}
+              placeholder={isZh ? "搜索想法..." : "Search ideas..."}
+              value={searchKw}
+              onChange={e => setSearchKw(e.target.value)}
+              style={{ width: 260 }}
             />
-          </label>
-
-          <button
-            type="button"
-            className="collection-ghost-button"
-            onClick={() => setIsCreateOpen((current) => !current)}
-          >
-            <Plus size={16} />
-            {isZh ? "新增想法" : "New Idea"}
-          </button>
-
-          <div className="collection-list management-list">
-            {listItems.length > 0 ? (
-              listItems.map((item) => {
-                const active = selectedIdeaId === item.id;
-                const isEditing = editingId === item.id;
-                return (
-                  <div key={item.id} className={`collection-list-row ${active ? "active" : ""}`}>
-                    <button
-                      type="button"
-                      className="collection-list-main"
-                      onClick={() => setSelectedIdeaId(item.id)}
-                    >
-                      {isEditing ? (
-                        <input
-                          value={editingTitle}
-                          onChange={(event) => setEditingTitle(event.target.value)}
-                          onClick={(event) => event.stopPropagation()}
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                              event.preventDefault();
-                              void saveTitle(item.id);
-                            }
-                            if (event.key === "Escape") {
-                              event.preventDefault();
-                              cancelEditing();
-                            }
-                          }}
-                          autoFocus
-                        />
-                      ) : (
-                        <strong>{item.title}</strong>
-                      )}
-                      <span>{formatDate(item.updatedAt, isZh)}</span>
-                    </button>
-                    <div className="collection-list-actions">
-                      {isEditing ? (
-                        <>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => void saveTitle(item.id)}
-                            title={isZh ? "保存标题" : "Save title"}
-                          >
-                            <Check size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={cancelEditing}
-                            title={isZh ? "取消" : "Cancel"}
-                          >
-                            <X size={14} />
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            className="icon-button"
-                            onClick={() => startEditing(item)}
-                            title={isZh ? "编辑标题" : "Edit title"}
-                          >
-                            <Pencil size={14} />
-                          </button>
-                          <button
-                            type="button"
-                            className="icon-button danger"
-                            onClick={() => void remove(item.id)}
-                            title={isZh ? "删除想法" : "Delete idea"}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            ) : (
-              <div className="empty-state small">
-                <p>{isZh ? "还没有匹配到想法。" : "No ideas matched your search."}</p>
-              </div>
-            )}
           </div>
-        </aside>
 
-        <div className="collection-main">
-          <section className="panel collection-hero ideas-hero">
-            <div>
-              <p className="collection-kicker">
-                <Sparkles size={14} />
-                {isZh ? "灵感花园" : "Idea Garden"}
-              </p>
-              <h2>{isZh ? "想法卡片墙" : "Idea Cards"}</h2>
-              <p>
-                {isZh
-                  ? "左侧专注管理标题与列表，右侧按时间浏览想法卡片。确定某条值得推进时，再进入 3 步快速诊断。"
-                  : "Manage the list on the left, browse idea cards on the right, and enter the 3-step diagnosis only when an idea is worth exploring."}
-              </p>
-            </div>
-            <div className="hero-actions">
-              <button
-                type="button"
-                className="collection-ghost-button"
-                onClick={() => setIsCreateOpen((current) => !current)}
-              >
-                <Plus size={16} />
-                {isZh ? "新增想法" : "New Idea"}
-              </button>
-              <button
-                type="button"
-                className="primary collection-entry-button"
-                onClick={() => openQuickDiagnosis()}
-                disabled={!selectedIdea}
-              >
-                <ArrowRight size={16} />
-                {isZh ? "打开快速诊断" : "Open Quick Diagnosis"}
-              </button>
-            </div>
-          </section>
+          <button className="btn btn-primary" onClick={() => setShowCreate(!showCreate)}>
+            {showCreate ? <X size={16} /> : <Plus size={16} />}
+            {isZh ? (showCreate ? "取消" : "记录新想法") : (showCreate ? "Cancel" : "New Idea")}
+          </button>
+        </div>
+      </div>
 
-          {isCreateOpen ? (
-            <section className="panel">
-              <header className="panel-header">
-                <h2>{isZh ? "记录一个新想法" : "Capture a New Idea"}</h2>
-                <p>
-                  {isZh
-                    ? "这里保留轻量输入，只负责记录；列表管理仍然在左侧。"
-                    : "Use this lightweight form to capture an idea without turning the left list into an input area."}
-                </p>
-              </header>
-              <form className="inline-form collection-form-grid" onSubmit={create}>
+      {showCreate && (
+        <div className="panel" style={{ marginBottom: 32 }}>
+          <div className="form-header-group">
+            <h3>{isZh ? "快速记录想法" : "Quick Idea Capture"}</h3>
+            <p>{isZh ? "用一两句话描述你的想法，或者按「想法描述、目标用户、核心问题」三要素来写。" : "Describe your idea in one or two sentences."}</p>
+          </div>
+
+          <form className="form-group" onSubmit={handleCreate}>
+            <div className="form-group">
+              <label>
+                <span className="form-control-label">{isZh ? "想法标题" : "Idea Title"} <span className="required-star">*</span></span>
                 <input
+                  placeholder={isZh ? "例如：轻量级开发者看板工具" : "e.g. Lightweight Kanban for Devs"}
                   value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder={isZh ? "想法标题" : "Idea title"}
-                />
-                <textarea
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  rows={3}
-                  placeholder={isZh ? "补充一句描述，记录画面、场景或问题" : "Add context, scenes, or the problem behind the idea"}
-                />
-                <input
-                  value={tagsInput}
-                  onChange={(event) => setTagsInput(event.target.value)}
-                  placeholder={isZh ? "标签，逗号分隔" : "Tags, comma-separated"}
-                />
-                <div className="form-actions">
-                  <button type="submit" className="primary" disabled={creating || !title.trim()}>
-                    <Plus size={16} />
-                    {creating ? (isZh ? "保存中" : "Saving") : isZh ? "保存想法" : "Save Idea"}
-                  </button>
-                  <button type="button" onClick={() => setIsCreateOpen(false)}>
-                    {isZh ? "收起" : "Close"}
-                  </button>
-                </div>
-              </form>
-            </section>
-          ) : null}
-
-          <section className="panel">
-            <div className="collection-toolbar">
-              <label className="search-box">
-                <Search size={14} />
-                <input
-                  value={boardQuery}
-                  onChange={(event) => setBoardQuery(event.target.value)}
-                  placeholder={isZh ? "筛选卡片标题、描述、标签" : "Filter cards by title, description, tags"}
+                  onChange={e => setTitle(e.target.value)}
+                  style={{ fontSize: "1.05rem", fontWeight: 500 }}
                 />
               </label>
-              <div className="collection-toolbar-meta">
-                <span>
-                  {loading
-                    ? isZh
-                      ? "加载中..."
-                      : "Loading..."
-                    : isZh
-                      ? "按最近更新时间排序"
-                      : "Sorted by latest update"}
-                </span>
-              </div>
             </div>
 
-            <div className="category-filter">
-              <button
-                type="button"
-                className={selectedCategory === "all" ? "active" : ""}
-                onClick={() => setSelectedCategory("all")}
-              >
-                {isZh ? "全部" : "All"} ({items.length})
-              </button>
-              {categories.map(([tag, count]) => (
-                <button
-                  type="button"
-                  key={tag}
-                  className={selectedCategory === tag ? "active" : ""}
-                  onClick={() => setSelectedCategory(tag)}
-                >
-                  {tag} ({count})
+            <div className="form-group" style={{ marginTop: 8 }}>
+              <label>
+                <span className="form-control-label">{isZh ? "想法详情" : "Idea Details"}</span>
+                <span className="form-control-hint">{isZh ? "不用担心写得不专业，记录下你的灵感即可。" : "Don't worry about being professional, just jot down your thoughts."}</span>
+                <textarea
+                  placeholder={isZh ? "一句话描述你想做什么..." : "A quick description of what you want to build..."}
+                  value={description}
+                  onChange={e => setDescription(e.target.value)}
+                  rows={4}
+                />
+              </label>
+            </div>
+
+            <div className="example-box">
+              <div className="example-box-title">
+                {isZh ? "参考示例：高分想法的三要素" : "Example: Three elements of a good idea"}
+                <button type="button" className="btn btn-secondary" style={{ padding: "4px 8px", fontSize: "0.75rem" }} onClick={() => {
+                  setTitle(isZh ? "轻量级开发者复盘看板" : "Lightweight Dev Kanban");
+                  setDescription(isZh
+                    ? "【想法描述】为独立开发者做一款轻量看板+里程碑工具，支持多项目切换、每周复盘提醒。\n【目标用户】已有 1~3 个在推进中的 side project，习惯用 Notion/飞书但觉得重的开发者。\n【核心问题】经常忘记某个项目进展到哪，缺少一个「只关心进度不写长文档」的入口。"
+                    : "[Idea] A lightweight kanban + milestone tool for indie devs with multi-project support.\n[Target User] Devs with 1-3 side projects who find Notion too heavy.\n[Problem] Forgetting project status and needing a no-fluff progress tracker.");
+                }}>
+                  {isZh ? "填入示例" : "Fill Example"}
                 </button>
-              ))}
+              </div>
+              <p><strong>{isZh ? "【想法描述】" : "[Idea] "}</strong>{isZh ? "为独立开发者做一款轻量看板..." : "A lightweight kanban..."}</p>
+              <p><strong>{isZh ? "【目标用户】" : "[Target User] "}</strong>{isZh ? "已有推进中项目，觉得 Notion 重的开发者。" : "Devs who find Notion heavy."}</p>
+              <p><strong>{isZh ? "【核心问题】" : "[Problem] "}</strong>{isZh ? "经常忘记进度，缺少只看进度的入口。" : "Forget progress, need a clean view."}</p>
             </div>
 
-            <div className="card-grid dreamy-grid">
-              {boardItems.length > 0 ? (
-                boardItems.map((item) => (
-                  <article
-                    key={item.id}
-                    className={`workspace-card dreamy-card ${selectedIdeaId === item.id ? "is-selected" : ""}`}
-                    onClick={() => setSelectedIdeaId(item.id)}
-                  >
-                    <div className="workspace-card-head">
-                      <h3>{item.title}</h3>
-                      <span className="small-tag">
-                        <Tag size={12} />
-                        {item.tags.length}
-                      </span>
-                    </div>
-                    <p className="workspace-card-body">
-                      {item.rawDescription ||
-                        (isZh
-                          ? "这个想法还没有补充更多描述。"
-                          : "This idea does not have additional context yet.")}
-                    </p>
-                    {item.tags.length > 0 ? (
-                      <div className="tag-list">
-                        {item.tags.map((tag) => (
-                          <span key={tag} className="mini-tag">
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                    <div className="workspace-card-foot">
-                      <span>{formatDate(item.updatedAt, isZh)}</span>
-                      <div className="card-actions">
-                        <button type="button" onClick={() => openQuickDiagnosis(item)}>
-                          <ArrowRight size={14} />
-                          {isZh ? "诊断" : "Diagnose"}
-                        </button>
-                        <button type="button" onClick={() => startEditing(item)}>
-                          <Pencil size={14} />
-                          {isZh ? "改标题" : "Rename"}
-                        </button>
-                        <button type="button" onClick={() => void remove(item.id)}>
-                          <Trash2 size={14} />
-                          {isZh ? "删除" : "Delete"}
-                        </button>
-                      </div>
-                    </div>
-                    <div className="dreamy-card-glow" />
-                  </article>
-                ))
-              ) : (
-                <article className="workspace-card empty-card">
-                  <Lightbulb size={20} />
-                  <h3>{isZh ? "没有匹配的想法卡片" : "No matching idea cards"}</h3>
-                  <p>
-                    {isZh
-                      ? "换个检索词，或者新建一条更天马行空的想法。"
-                      : "Try another search term or capture a more speculative idea."}
-                  </p>
-                </article>
-              )}
+            <div className="form-group" style={{ marginTop: 16 }}>
+              <label>
+                <span className="form-control-label">{isZh ? "标签" : "Tags"}</span>
+                <input
+                  placeholder={isZh ? "如：SaaS，工具，AI (逗号分隔)" : "e.g. SaaS, Tool, AI (comma separated)"}
+                  value={tags}
+                  onChange={e => setTags(e.target.value)}
+                />
+              </label>
             </div>
-          </section>
 
-          {error ? <p className="error-text">{error}</p> : null}
+            <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 24, gap: 12 }}>
+              <button type="button" className="btn btn-ghost" onClick={() => setShowCreate(false)}>
+                {isZh ? "取消" : "Cancel"}
+              </button>
+              <button type="submit" className="btn btn-primary" disabled={!title.trim()}>
+                <Plus size={16} /> {isZh ? "保存到库" : "Save Idea"}
+              </button>
+            </div>
+          </form>
         </div>
-      </section>
+      )}
+
+      {error && <div className="error-text" style={{ marginBottom: 16 }}>{error}</div>}
+
+      <div className="card-grid">
+        {filtered.map(idea => (
+          <div key={idea.id} className="card">
+            {editingId === idea.id ? (
+              <div className="form-group">
+                <input value={editTitle} onChange={e => setEditTitle(e.target.value)} />
+                <textarea value={editDescription} onChange={e => setEditDescription(e.target.value)} />
+                <input value={editTags} onChange={e => setEditTags(e.target.value)} />
+                <div className="card-actions" style={{ marginTop: 8 }}>
+                  <button className="btn btn-primary" onClick={saveEdit}><Save size={14} /> {isZh ? "保存" : "Save"}</button>
+                  <button className="btn btn-secondary" onClick={cancelEdit}><X size={14} /> {isZh ? "取消" : "Cancel"}</button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="card-head">
+                  <h3>{idea.title}</h3>
+                  <div className="card-actions">
+                    <button className="icon-btn" onClick={() => startEdit(idea)}><Edit3 size={14} /></button>
+                    <button className="icon-btn danger" onClick={() => removeIdea(idea.id)}><Trash2 size={14} /></button>
+                  </div>
+                </div>
+                {idea.rawDescription && <p className="card-body">{idea.rawDescription}</p>}
+                <div className="card-foot">
+                  <span>{new Date(idea.updatedAt).toLocaleDateString()}</span>
+                  {idea.tagsJson && (
+                    <div className="card-actions">
+                      {(() => {
+                        try {
+                          const tags = JSON.parse(idea.tagsJson);
+                          if (Array.isArray(tags)) return tags.slice(0, 3).map((t: string) => <span key={t} className="tag tag-gray">{t}</span>);
+                        } catch (e) { return null; }
+                        return null;
+                      })()}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        ))}
+
+        {filtered.length === 0 && !loading && !showCreate && (
+          <div className="empty-list" style={{ gridColumn: "1 / -1", padding: 60 }}>
+            {isZh ? "目前还没有符合条件的想法。点击右上角即可开始创作。" : "No ideas match your criteria. Click 'New Idea' to start."}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
