@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState } from "react";
-import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp } from "lucide-react";
+import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp, CheckCircle2, AlertCircle, Zap } from "lucide-react";
+import { getToolLabel } from "../data/chat-tools";
 import { useGlobalChat } from "../contexts/global-chat-context";
 import { getChatExperts, getChatExpertByKey } from "../prompts/experts";
 import { getPersonaInterviewPrompts } from "../data/persona-interview-prompts";
@@ -20,6 +21,7 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
     goBack,
     sendMessage,
     getPersonaChatState,
+    confirmPendingTools,
   } = useGlobalChat();
   const experts = getChatExperts();
   const [input, setInput] = useState("");
@@ -297,6 +299,46 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                     ) : null}
                     <div className="global-chat-msg-bubble-wrap">
                       <span className="global-chat-msg-label">{m.role === "user" ? (isZh ? "你" : "You") : (isPersonaMode && selectedRole?.type === "persona" ? selectedRole.name : "AI")}</span>
+                      {m.toolActions && m.toolActions.length > 0 && (
+                        <div className="global-chat-tool-actions">
+                          {m.toolActions.map((ta, ti) => (
+                            <span key={ti} className={`global-chat-tool-chip global-chat-tool-chip--${ta.status}`}>
+                              {ta.status === "calling" ? <Loader2 size={12} className="spin" /> : ta.status === "done" ? <CheckCircle2 size={12} /> : ta.status === "pending" ? <Zap size={12} /> : <AlertCircle size={12} />}
+                              <Zap size={10} />
+                              {getToolLabel(ta.name, isZh)}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {m.pendingToolData && (
+                        <div className="tool-confirm-card tool-confirm-card--compact">
+                          <div className="tool-confirm-header">
+                            <Zap size={12} />
+                            <span>{isZh ? "AI 想要执行以下操作" : "AI wants to perform:"}</span>
+                          </div>
+                          <div className="tool-confirm-items">
+                            {(m.toolActions ?? []).filter((a) => a.status === "pending").map((a, i) => {
+                              let detail = "";
+                              try { const p = JSON.parse(a.arguments ?? "{}"); detail = p.title || p.name || p.query || ""; } catch { /* skip */ }
+                              return (
+                                <div key={i} className="tool-confirm-item">
+                                  <Zap size={10} />
+                                  <span className="tool-confirm-name">{getToolLabel(a.name, isZh)}</span>
+                                  {detail && <span className="tool-confirm-detail">{detail}</span>}
+                                </div>
+                              );
+                            })}
+                          </div>
+                          <div className="tool-confirm-actions">
+                            <button className="btn btn-primary btn-sm" onClick={() => void confirmPendingTools(m.id, true)} disabled={sending}>
+                              <CheckCircle2 size={12} /> {isZh ? "确认" : "Confirm"}
+                            </button>
+                            <button className="btn btn-ghost btn-sm" onClick={() => void confirmPendingTools(m.id, false)} disabled={sending}>
+                              {isZh ? "取消" : "Cancel"}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                       <span className="global-chat-msg-content">{m.content}</span>
                     </div>
                   </div>

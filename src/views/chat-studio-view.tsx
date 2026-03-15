@@ -2,20 +2,24 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import {
   Activity,
+  AlertCircle,
   ArrowLeft,
   Bot,
   Boxes,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   History,
   Info,
   Lightbulb,
+  Loader2,
   RefreshCw,
   Send,
   Sparkles,
   Target,
   User,
   X,
+  Zap,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 
@@ -32,6 +36,7 @@ import {
   listProductHealthSnapshots,
   listProductItems,
   listProjectItems,
+  confirmChatTools,
   streamModelChatCompletion,
   updateChatThread,
   updateIdeaItem,
@@ -41,6 +46,7 @@ import {
   deleteCreativeItem,
 } from "../lib/storage-api";
 import { chatTopicPresets, getChatExpertByKey, getChatExperts, getChatTopicByKey } from "../prompts/experts";
+import { CHAT_TOOLS, getToolLabel } from "../data/chat-tools";
 import type {
   ChatThread,
   CreativeItem,
@@ -87,11 +93,27 @@ function saveChatHomeConfig(config: ChatHomePersistedConfig): void {
 
 type ChatStudioProps = { isZh: boolean };
 type HomeMode = "chat" | "product";
+type ToolAction = {
+  name: string;
+  status: "calling" | "done" | "error" | "pending";
+  result?: unknown;
+  arguments?: string;
+};
+
+type PendingToolData = {
+  toolCalls: unknown[];
+  messages: unknown[];
+  streamId: string;
+  configId?: string;
+};
+
 type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
   reasoningContent?: string;
+  toolActions?: ToolAction[];
+  pendingToolData?: PendingToolData;
 };
 
 export function ChatStudioView({ isZh }: ChatStudioProps) {
@@ -342,15 +364,89 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
         ? `\n\n${isZh ? "用户已关联的上下文（请结合此摘要进行提问与归纳）：" : "User-attached context (use for questions and synthesis):"}\n${linkedContextSummary}`
         : "";
       const sceneDesc = isZh ? activeTopic.summaryZh : activeTopic.summaryEn;
-      const systemPrompt = `${isZh ? activeExpert.systemZh : activeExpert.systemEn}\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${sceneDesc}${contextBlock}`;
+      const toolsHint = isZh
+        ? "\n\n你有能力帮用户保存想法、笔记、机会和项目到本地工作台。当用户提到\"保存\"、\"记录\"、\"记下来\"等意图时，主动调用对应工具。保存成功后告知用户。"
+        : "\n\nYou can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, proactively call the corresponding tool.";
+      const systemPrompt = `${isZh ? activeExpert.systemZh : activeExpert.systemEn}\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${sceneDesc}${contextBlock}${toolsHint}`;
       const streamId = `chat-studio-${threadId}-${Date.now()}`;
 
-      const unlisten = await listen<{ streamId: string; event: string; delta?: string; reasoning?: string; content?: string; error?: string }>(
+      const history = currentMessages.slice(0, -2);
+      const apiMessages: Array<{ role: string; content: string }> = [
+        { role: "system", content: systemPrompt },
+        ...history.map((m) => ({ role: m.role, content: m.content || "" })),
+        { role: "user", content: text },
+      ];
+
+      const unlisten = await listen<{
+        streamId: string;
+        event: string;
+        delta?: string;
+        reasoning?: string;
+        content?: string;
+        error?: string;
+        toolCall?: { name: string; arguments: string; toolCalls?: unknown[]; messages?: unknown[] } | null;
+        toolResult?: { name: string; success: boolean; data: unknown } | null;
+      }>(
         "model-chat-stream",
         (event) => {
           if (event.payload.streamId !== streamId) return;
           if (event.payload.event === "error") {
             setErrorMsg(event.payload.error ?? "Stream error");
+            return;
+          }
+          if (event.payload.event === "tool_pending" && event.payload.toolCall) {
+            const pending = event.payload.toolCall;
+            const tcs = (pending.toolCalls ?? []) as Array<{ id: string; function: { name: string; arguments: string } }>;
+            const pendingActions: ToolAction[] = tcs.map((tc) => ({
+              name: tc.function.name,
+              status: "pending" as const,
+              arguments: tc.function.arguments,
+            }));
+            setMessages((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                next[next.length - 1] = {
+                  ...last,
+                  toolActions: pendingActions,
+                  pendingToolData: {
+                    toolCalls: pending.toolCalls ?? [],
+                    messages: pending.messages ?? [],
+                    streamId,
+                  },
+                };
+              }
+              return next;
+            });
+            return;
+          }
+          if (event.payload.event === "tool_call" && event.payload.toolCall) {
+            const tc = event.payload.toolCall;
+            setMessages((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                const callingStatus: ToolAction["status"] = "calling";
+                const actions = [...(last.toolActions ?? []), { name: tc.name, status: callingStatus }];
+                next[next.length - 1] = { ...last, toolActions: actions };
+              }
+              return next;
+            });
+            return;
+          }
+          if (event.payload.event === "tool_result" && event.payload.toolResult) {
+            const tr = event.payload.toolResult;
+            setMessages((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                const actions = (last.toolActions ?? []).map((a) =>
+                  a.name === tr.name ? { ...a, status: (tr.success ? "done" : "error") as ToolAction["status"], result: tr.data } : a
+                );
+                next[next.length - 1] = { ...last, toolActions: actions };
+              }
+              return next;
+            });
             return;
           }
           if (event.payload.reasoning) {
@@ -368,10 +464,16 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
       const responseText = await streamModelChatCompletion(streamId, {
         system: systemPrompt,
         user: text,
+        messages: apiMessages,
         maxTokens: 4096,
         temperature: 0.55,
+        tools: CHAT_TOOLS,
+        autoExecuteTools: true,
       });
       unlisten();
+
+      setStreamingContent("");
+      setStreamingReasoning("");
 
       const finalAssistant: ChatMessage = {
         ...assistantPlaceholder,
@@ -393,13 +495,133 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
         const remaining = curr.filter((item) => item.id !== updated.id);
         return [updated, ...remaining];
       });
-      setStreamingContent("");
-      setStreamingReasoning("");
+
+      window.dispatchEvent(new CustomEvent("opseeky:workspace-updated"));
+      try {
+        const [ideaRows, creativeRows, opportunityRows, projectRows, productRows] = await Promise.all([
+          listIdeaItems(), listCreativeItems(), listOpportunitySessions(), listProjectItems(), listProductItems(),
+        ]);
+        setIdeas(ideaRows);
+        setCreatives(creativeRows);
+        setOpportunities(opportunityRows);
+        setProjects(projectRows);
+        setProducts(productRows);
+      } catch (_) { /* best-effort refresh */ }
     } catch (err) {
       console.error(err);
       setErrorMsg(err instanceof Error ? err.message : String(err));
       setStreamingContent("");
       setStreamingReasoning("");
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleToolConfirm = async (messageId: string, confirmed: boolean) => {
+    const msg = messages.find((m) => m.id === messageId);
+    if (!msg?.pendingToolData) return;
+    const { toolCalls, messages: ctxMessages, streamId } = msg.pendingToolData;
+
+    const confirmedNames = confirmed
+      ? (msg.toolActions ?? []).map((a) => a.name)
+      : [];
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              toolActions: (m.toolActions ?? []).map((a) => ({
+                ...a,
+                status: (confirmed ? "calling" : "error") as ToolAction["status"],
+              })),
+              pendingToolData: undefined,
+            }
+          : m
+      )
+    );
+    setIsSending(true);
+    setStreamingContent("");
+
+    try {
+      const unlisten = await listen<{
+        streamId: string;
+        event: string;
+        delta?: string;
+        content?: string;
+        toolResult?: { name: string; success: boolean; data: unknown } | null;
+      }>("model-chat-stream", (event) => {
+        if (event.payload.streamId !== streamId) return;
+        if (event.payload.event === "tool_result" && event.payload.toolResult) {
+          const tr = event.payload.toolResult;
+          setMessages((prev) =>
+            prev.map((m) => {
+              if (m.id !== messageId) return m;
+              const actions = (m.toolActions ?? []).map((a) =>
+                a.name === tr.name
+                  ? { ...a, status: (tr.success ? "done" : "error") as ToolAction["status"], result: tr.data }
+                  : a
+              );
+              return { ...m, toolActions: actions };
+            })
+          );
+          return;
+        }
+        if (event.payload.delta) {
+          setStreamingContent((prev) => prev + event.payload.delta);
+        }
+        if (event.payload.event === "done" && event.payload.content != null) {
+          setStreamingContent(event.payload.content);
+        }
+      });
+
+      const content = await confirmChatTools(streamId, {
+        toolCalls: toolCalls as unknown[],
+        confirmedNames,
+        messages: ctxMessages as unknown[],
+        maxTokens: 4096,
+        temperature: 0.55,
+      });
+      unlisten();
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === messageId ? { ...m, content: content || m.content } : m
+        )
+      );
+      setStreamingContent("");
+
+      if (activeThreadId) {
+        const updatedMessages = messages.map((m) =>
+          m.id === messageId ? { ...m, content: content || m.content } : m
+        );
+        await updateChatThread({
+          id: activeThreadId,
+          messagesJson: JSON.stringify(updatedMessages),
+        });
+      }
+
+      window.dispatchEvent(new CustomEvent("opseeky:workspace-updated"));
+      try {
+        const [ideaRows, creativeRows, opportunityRows, projectRows, productRows] = await Promise.all([
+          listIdeaItems(),
+          listCreativeItems(),
+          listOpportunitySessions(),
+          listProjectItems(),
+          listProductItems(),
+        ]);
+        setIdeas(ideaRows);
+        setCreatives(creativeRows);
+        setOpportunities(opportunityRows);
+        setProjects(projectRows);
+        setProducts(productRows);
+      } catch (_) {
+        /* ignore refresh failure, event already dispatched */
+      }
+    } catch (err) {
+      console.error(err);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setStreamingContent("");
     } finally {
       setIsSending(false);
     }
@@ -602,7 +824,15 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                     <div className="chat-home-archive-wrap" ref={archivePickerRef}>
                       {linkedContextLabel ? (
                         <span className="chat-home-linked-pill">
-                          <span title={linkedContextLabel.full}>{linkedContextLabel.full}</span>
+                          <button
+                            type="button"
+                            className="chat-home-linked-pill-toggle"
+                            onClick={(e) => { e.stopPropagation(); setArchivePickerOpen((o) => !o); setAdvisorDropdownOpen(false); }}
+                            title={isZh ? "切换档案" : "Switch archive"}
+                          >
+                            <span title={linkedContextLabel.full}>{linkedContextLabel.full}</span>
+                            <ChevronDown size={14} className={archivePickerOpen ? "chevron-open" : ""} />
+                          </button>
                           <button type="button" className="chat-home-linked-clear" onClick={() => setLinkedContext(null)} aria-label={isZh ? "取消关联" : "Unlink"}>
                             <X size={12} />
                           </button>
@@ -871,6 +1101,45 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                     ) : (
                       <>
                         {message.role === "assistant" && message.reasoningContent ? <div className="reasoning">{message.reasoningContent}</div> : null}
+                        {message.role === "assistant" && message.toolActions && message.toolActions.length > 0 && (
+                          <div className="global-chat-tool-actions">
+                            {message.toolActions.map((ta, ti) => (
+                              <span key={ti} className={`global-chat-tool-chip global-chat-tool-chip--${ta.status}`}>
+                                {ta.status === "calling" ? <Loader2 size={12} className="spin" /> : ta.status === "done" ? <CheckCircle2 size={12} /> : ta.status === "pending" ? <Zap size={12} /> : <AlertCircle size={12} />}
+                                {getToolLabel(ta.name, isZh)}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {message.pendingToolData && (
+                          <div className="tool-confirm-card">
+                            <div className="tool-confirm-header">
+                              <Zap size={14} />
+                              <span>{isZh ? "AI 想要执行以下操作" : "AI wants to perform the following actions"}</span>
+                            </div>
+                            <div className="tool-confirm-items">
+                              {(message.toolActions ?? []).filter((a) => a.status === "pending").map((a, i) => {
+                                let detail = "";
+                                try { const p = JSON.parse(a.arguments ?? "{}"); detail = p.title || p.name || p.query || ""; } catch { /* skip */ }
+                                return (
+                                  <div key={i} className="tool-confirm-item">
+                                    <Zap size={12} />
+                                    <span className="tool-confirm-name">{getToolLabel(a.name, isZh)}</span>
+                                    {detail && <span className="tool-confirm-detail">{detail}</span>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                            <div className="tool-confirm-actions">
+                              <button className="btn btn-primary btn-sm" onClick={() => void handleToolConfirm(message.id, true)} disabled={isSending}>
+                                <CheckCircle2 size={14} /> {isZh ? "确认执行" : "Confirm"}
+                              </button>
+                              <button className="btn btn-ghost btn-sm" onClick={() => void handleToolConfirm(message.id, false)} disabled={isSending}>
+                                {isZh ? "取消" : "Cancel"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                         <p>{message.content}</p>
                       </>
                     )}

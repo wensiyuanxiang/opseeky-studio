@@ -49,15 +49,45 @@ export type ModelChatInput = {
   user: string;
   maxTokens?: number;
   temperature?: number;
+  tools?: unknown[];
+  messages?: unknown[];
+  autoExecuteTools?: boolean;
+};
+
+export type ConfirmChatToolsInput = {
+  configId?: string;
+  toolCalls: unknown[];
+  confirmedNames: string[];
+  messages: unknown[];
+  maxTokens?: number;
+  temperature?: number;
+};
+
+export type ToolCallEvent = {
+  name: string;
+  arguments: string;
+};
+
+export type ToolResultEvent = {
+  name: string;
+  success: boolean;
+  data: unknown;
+};
+
+export type ToolPendingEvent = {
+  toolCalls: unknown[];
+  messages: unknown[];
 };
 
 export type ModelChatStreamEvent = {
   streamId: string;
-  event: "delta" | "reasoning" | "done" | "error";
+  event: "delta" | "reasoning" | "done" | "error" | "tool_call" | "tool_result" | "tool_pending";
   delta?: string | null;
   reasoning?: string | null;
   content?: string | null;
   error?: string | null;
+  toolCall?: (ToolCallEvent & ToolPendingEvent) | null;
+  toolResult?: ToolResultEvent | null;
 };
 
 export type ChatThread = {

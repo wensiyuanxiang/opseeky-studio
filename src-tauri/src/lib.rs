@@ -599,6 +599,20 @@ struct ModelChatInput {
     user: String,
     max_tokens: Option<i64>,
     temperature: Option<f32>,
+    tools: Option<Value>,
+    messages: Option<Value>,
+    auto_execute_tools: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ConfirmChatToolsInput {
+    config_id: Option<String>,
+    tool_calls: Value,
+    confirmed_names: Vec<String>,
+    messages: Value,
+    max_tokens: Option<i64>,
+    temperature: Option<f32>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -646,6 +660,8 @@ struct ModelChatStreamEvent {
     reasoning: Option<String>,
     content: Option<String>,
     error: Option<String>,
+    tool_call: Option<Value>,
+    tool_result: Option<Value>,
 }
 
 fn db_path(app: &tauri::AppHandle) -> Result<PathBuf> {
@@ -1511,6 +1527,312 @@ async fn run_model_chat_completion(
     .map_err(|err: anyhow::Error| err.to_string())
 }
 
+async fn stream_follow_up(
+    app: &tauri::AppHandle,
+    client: &Client,
+    endpoint: &str,
+    api_key: &str,
+    model_name: &str,
+    messages: Vec<Value>,
+    max_tokens: Option<i64>,
+    temperature: Option<f32>,
+    stream_id: &str,
+    fallback_content: String,
+) -> Result<String> {
+    let mut payload = json!({
+        "model": model_name,
+        "messages": messages,
+        "stream": true
+    });
+    if let Some(mt) = max_tokens { payload["max_tokens"] = json!(mt); }
+    if let Some(t) = temperature { payload["temperature"] = json!(t); }
+
+    let response = client
+        .post(endpoint)
+        .bearer_auth(api_key)
+        .header("Content-Type", "application/json")
+        .json(&payload)
+        .send()
+        .await
+        .context("failed to call model endpoint for follow-up")?;
+
+    let status = response.status();
+    if !status.is_success() {
+        let body = response.text().await.unwrap_or_default();
+        return Err(anyhow!("Follow-up returned {}: {}", status, body));
+    }
+
+    let mut byte_stream = response.bytes_stream();
+    let mut buffer = String::new();
+    let mut content = String::new();
+    let mut done = false;
+
+    while let Some(chunk) = byte_stream.next().await {
+        let chunk = chunk.context("failed to read follow-up chunk")?;
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(nl) = buffer.find('\n') {
+            let line = buffer[..nl].trim().to_string();
+            buffer = buffer[nl + 1..].to_string();
+            if line.is_empty() || !line.starts_with("data:") { continue; }
+            let data = line.trim_start_matches("data:").trim();
+            if data == "[DONE]" { done = true; break; }
+            let parsed: Value = serde_json::from_str(data).unwrap_or(Value::Null);
+            if let Some(choice) = parsed.get("choices").and_then(|c| c.get(0)) {
+                let (cd, _) = extract_stream_delta(choice);
+                if !cd.is_empty() {
+                    content.push_str(&cd);
+                    app.emit("model-chat-stream", ModelChatStreamEvent {
+                        stream_id: stream_id.to_string(),
+                        event: "delta".to_string(),
+                        delta: Some(cd),
+                        reasoning: None, content: None, error: None,
+                        tool_call: None, tool_result: None,
+                    })?;
+                }
+            }
+        }
+        if done { break; }
+    }
+    Ok(if content.is_empty() { fallback_content } else { content })
+}
+
+struct PendingToolCall {
+    id: String,
+    name: String,
+    arguments: String,
+}
+
+fn query_rows(
+    conn: &Connection,
+    table: &str,
+    cols: &[&str],
+    search_cols: &[&str],
+    keyword: Option<&str>,
+) -> Result<Vec<Value>> {
+    let select = cols.join(", ");
+    if let Some(kw) = keyword {
+        let pattern = format!("%{kw}%");
+        let where_clause = search_cols.iter().map(|c| format!("{c} LIKE ?1")).collect::<Vec<_>>().join(" OR ");
+        let sql = format!("SELECT {select} FROM {table} WHERE deleted_at IS NULL AND ({where_clause}) ORDER BY updated_at DESC LIMIT 20");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows: Vec<Value> = stmt.query_map(params![pattern], |row| {
+            let mut obj = serde_json::Map::new();
+            for (i, col) in cols.iter().enumerate() {
+                obj.insert(col.to_string(), Value::String(row.get::<_, String>(i).unwrap_or_default()));
+            }
+            Ok(Value::Object(obj))
+        })?.filter_map(|r| r.ok()).collect();
+        return Ok(rows);
+    } else {
+        let sql = format!("SELECT {select} FROM {table} WHERE deleted_at IS NULL ORDER BY updated_at DESC LIMIT 20");
+        let mut stmt = conn.prepare(&sql)?;
+        let rows: Vec<Value> = stmt.query_map([], |row| {
+            let mut obj = serde_json::Map::new();
+            for (i, col) in cols.iter().enumerate() {
+                obj.insert(col.to_string(), Value::String(row.get::<_, String>(i).unwrap_or_default()));
+            }
+            Ok(Value::Object(obj))
+        })?.filter_map(|r| r.ok()).collect();
+        return Ok(rows);
+    };
+}
+
+fn query_rows_typed(
+    conn: &Connection,
+    table: &str,
+    entity_type: &str,
+    cols: &[&str],
+    search_cols: &[&str],
+    keyword: &str,
+    limit: usize,
+) -> Result<Vec<Value>> {
+    let select = cols.join(", ");
+    let pattern = format!("%{keyword}%");
+    let where_clause = search_cols.iter().map(|c| format!("{c} LIKE ?1")).collect::<Vec<_>>().join(" OR ");
+    let sql = format!("SELECT {select} FROM {table} WHERE deleted_at IS NULL AND ({where_clause}) LIMIT {limit}");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows: Vec<Value> = stmt.query_map(params![pattern], |row| {
+        let mut obj = serde_json::Map::new();
+        for (i, col) in cols.iter().enumerate() {
+            obj.insert(col.to_string(), Value::String(row.get::<_, String>(i).unwrap_or_default()));
+        }
+        obj.insert("type".to_string(), Value::String(entity_type.to_string()));
+        Ok(Value::Object(obj))
+    })?.filter_map(|r| r.ok()).collect();
+    Ok(rows)
+}
+
+fn execute_chat_tool(conn: &Connection, tool_name: &str, args: &Value) -> Result<Value> {
+    match tool_name {
+        "save_idea" => {
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if title.is_empty() {
+                return Err(anyhow!("title is required"));
+            }
+            let id_val = args.get("id").and_then(|v| v.as_str());
+            if let Some(existing_id) = id_val {
+                let ts = chrono_now();
+                conn.execute(
+                    "UPDATE idea_items SET title = COALESCE(?, title), raw_description = COALESCE(?, raw_description), tags_json = COALESCE(?, tags_json), status = COALESCE(?, status), updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+                    params![
+                        args.get("title").and_then(|v| v.as_str()),
+                        args.get("rawDescription").and_then(|v| v.as_str()),
+                        args.get("tagsJson").and_then(|v| v.as_str()),
+                        args.get("status").and_then(|v| v.as_str()),
+                        ts,
+                        existing_id,
+                    ],
+                )?;
+                Ok(json!({"action": "updated", "id": existing_id, "title": title}))
+            } else {
+                let id = Uuid::new_v4().to_string();
+                let ts = chrono_now();
+                let desc = args.get("rawDescription").and_then(|v| v.as_str()).unwrap_or("");
+                let tags = args.get("tagsJson").and_then(|v| v.as_str()).unwrap_or("[]");
+                let status = args.get("status").and_then(|v| v.as_str()).unwrap_or("draft");
+                conn.execute(
+                    "INSERT INTO idea_items (id, title, raw_description, tags_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    params![id, title, desc, tags, status, ts, ts],
+                )?;
+                Ok(json!({"action": "created", "id": id, "title": title}))
+            }
+        }
+        "save_note" => {
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if title.is_empty() {
+                return Err(anyhow!("title is required"));
+            }
+            let id_val = args.get("id").and_then(|v| v.as_str());
+            if let Some(existing_id) = id_val {
+                let ts = chrono_now();
+                conn.execute(
+                    "UPDATE creative_items SET title = COALESCE(?, title), content = COALESCE(?, content), source = COALESCE(?, source), updated_at = ? WHERE id = ? AND deleted_at IS NULL",
+                    params![
+                        args.get("title").and_then(|v| v.as_str()),
+                        args.get("content").and_then(|v| v.as_str()),
+                        args.get("source").and_then(|v| v.as_str()),
+                        ts,
+                        existing_id,
+                    ],
+                )?;
+                Ok(json!({"action": "updated", "id": existing_id, "title": title}))
+            } else {
+                let id = Uuid::new_v4().to_string();
+                let ts = chrono_now();
+                let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+                let source = args.get("source").and_then(|v| v.as_str()).unwrap_or("chat");
+                conn.execute(
+                    "INSERT INTO creative_items (id, title, content, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    params![id, title, content, source, ts, ts],
+                )?;
+                Ok(json!({"action": "created", "id": id, "title": title}))
+            }
+        }
+        "save_opportunity" => {
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if title.is_empty() {
+                return Err(anyhow!("title is required"));
+            }
+            let id = Uuid::new_v4().to_string();
+            let ts = chrono_now();
+            let opp_type = args.get("opportunityType").and_then(|v| v.as_str()).unwrap_or("startup");
+            let desc = args.get("rawDescription").and_then(|v| v.as_str()).unwrap_or("");
+            let target = args.get("rawTargetUser").and_then(|v| v.as_str()).unwrap_or("");
+            let problem = args.get("rawProblem").and_then(|v| v.as_str()).unwrap_or("");
+            conn.execute(
+                "INSERT INTO opportunity_sessions (id, title, opportunity_type, raw_description, raw_target_user, raw_problem, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                params![id, title, opp_type, desc, target, problem, ts, ts],
+            )?;
+            Ok(json!({"action": "created", "id": id, "title": title}))
+        }
+        "save_project" => {
+            let title = args.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            if title.is_empty() {
+                return Err(anyhow!("title is required"));
+            }
+            let id = Uuid::new_v4().to_string();
+            let ts = chrono_now();
+            let status = args.get("projectStatus").and_then(|v| v.as_str()).unwrap_or("planning");
+            let priority = args.get("priority").and_then(|v| v.as_str()).unwrap_or("medium");
+            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("");
+            conn.execute(
+                "INSERT INTO project_items (id, title, project_status, priority, summary, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![id, title, status, priority, summary, ts, ts],
+            )?;
+            Ok(json!({"action": "created", "id": id, "title": title}))
+        }
+        "list_ideas" => {
+            let keyword = args.get("keyword").and_then(|v| v.as_str());
+            let rows = query_rows(conn, "idea_items", &["id", "title", "raw_description", "status", "updated_at"],
+                &["title", "raw_description"], keyword)?;
+            Ok(json!(rows))
+        }
+        "list_notes" => {
+            let keyword = args.get("keyword").and_then(|v| v.as_str());
+            let rows = query_rows(conn, "creative_items", &["id", "title", "content", "source", "updated_at"],
+                &["title", "content"], keyword)?;
+            Ok(json!(rows))
+        }
+        "list_opportunities" => {
+            let keyword = args.get("keyword").and_then(|v| v.as_str());
+            let rows = query_rows(conn, "opportunity_sessions", &["id", "title", "raw_description", "phase", "updated_at"],
+                &["title", "raw_description"], keyword)?;
+            Ok(json!(rows))
+        }
+        "list_projects" => {
+            let keyword = args.get("keyword").and_then(|v| v.as_str());
+            let rows = query_rows(conn, "project_items", &["id", "title", "summary", "project_status", "updated_at"],
+                &["title", "summary"], keyword)?;
+            Ok(json!(rows))
+        }
+        "search" => {
+            let keyword = args.get("keyword").and_then(|v| v.as_str()).unwrap_or("");
+            if keyword.is_empty() {
+                return Err(anyhow!("keyword is required"));
+            }
+            let mut results: Vec<Value> = Vec::new();
+            results.extend(query_rows_typed(conn, "idea_items", "idea",
+                &["id", "title", "raw_description"], &["title", "raw_description"], keyword, 5)?);
+            results.extend(query_rows_typed(conn, "creative_items", "note",
+                &["id", "title", "content"], &["title", "content"], keyword, 5)?);
+            results.extend(query_rows_typed(conn, "opportunity_sessions", "opportunity",
+                &["id", "title", "raw_description"], &["title", "raw_description"], keyword, 5)?);
+            results.extend(query_rows_typed(conn, "project_items", "project",
+                &["id", "title", "summary"], &["title", "summary"], keyword, 5)?);
+            Ok(json!(results))
+        }
+        _ => Err(anyhow!("Unknown tool: {}", tool_name)),
+    }
+}
+
+fn chrono_now() -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let secs = now % 60;
+    let mins = (now / 60) % 60;
+    let hrs = (now / 3600) % 24;
+    let days_since_epoch = now / 86400;
+    let mut y = 1970i64;
+    let mut remaining = days_since_epoch as i64;
+    loop {
+        let days_in_year = if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 366 } else { 365 };
+        if remaining < days_in_year { break; }
+        remaining -= days_in_year;
+        y += 1;
+    }
+    let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    let months: [i64; 12] = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let mut m = 0usize;
+    for &days_in_month in &months {
+        if remaining < days_in_month { break; }
+        remaining -= days_in_month;
+        m += 1;
+    }
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", y, m + 1, remaining + 1, hrs, mins, secs)
+}
+
 #[tauri::command]
 async fn stream_model_chat_completion(
     app: tauri::AppHandle,
@@ -1529,12 +1851,17 @@ async fn stream_model_chat_completion(
             .build()
             .context("failed to build http client")?;
 
-        let mut payload = json!({
-            "model": config.model_name,
-            "messages": [
+        let messages_value = if let Some(ref msgs) = input.messages {
+            msgs.clone()
+        } else {
+            json!([
                 { "role": "system", "content": input.system },
                 { "role": "user", "content": input.user }
-            ],
+            ])
+        };
+        let mut payload = json!({
+            "model": config.model_name,
+            "messages": messages_value,
             "stream": true
         });
 
@@ -1544,10 +1871,14 @@ async fn stream_model_chat_completion(
         if let Some(temperature) = input.temperature {
             payload["temperature"] = json!(temperature);
         }
+        if let Some(ref tools) = input.tools {
+            payload["tools"] = tools.clone();
+            payload["tool_choice"] = json!("auto");
+        }
 
         let response = client
-            .post(endpoint)
-            .bearer_auth(config.api_key)
+            .post(&endpoint)
+            .bearer_auth(&config.api_key)
             .header("Content-Type", "application/json")
             .json(&payload)
             .send()
@@ -1568,6 +1899,8 @@ async fn stream_model_chat_completion(
         let mut full_content = String::new();
         let mut full_reasoning = String::new();
         let mut done = false;
+        let mut pending_tool_calls: Vec<PendingToolCall> = Vec::new();
+        let mut finish_reason_tool_calls = false;
 
         while let Some(chunk) = byte_stream.next().await {
             let chunk = chunk.context("failed to read streaming chunk")?;
@@ -1604,6 +1937,8 @@ async fn stream_model_chat_completion(
                                 reasoning: Some(reasoning_delta),
                                 content: None,
                                 error: None,
+                                tool_call: None,
+                                tool_result: None,
                             },
                         )?;
                     }
@@ -1619,8 +1954,123 @@ async fn stream_model_chat_completion(
                                 reasoning: None,
                                 content: None,
                                 error: None,
+                                tool_call: None,
+                                tool_result: None,
                             },
                         )?;
+                    }
+
+                    // Accumulate streaming tool_calls
+                    let delta_obj = choice.get("delta").unwrap_or(choice);
+                    if let Some(tool_calls_arr) = delta_obj.get("tool_calls").and_then(|v: &Value| v.as_array()) {
+                        for tc in tool_calls_arr {
+                            eprintln!("[stream_model] raw tool_call chunk: {}", tc);
+                            let idx = tc.get("index").and_then(|v: &Value| v.as_u64()).unwrap_or(0) as usize;
+                            while pending_tool_calls.len() <= idx {
+                                pending_tool_calls.push(PendingToolCall {
+                                    id: String::new(),
+                                    name: String::new(),
+                                    arguments: String::new(),
+                                });
+                            }
+                            // id may be string or missing; try string first, then toString of any value
+                            if let Some(id_val) = tc.get("id") {
+                                let id_str = if let Some(s) = id_val.as_str() {
+                                    s.to_string()
+                                } else {
+                                    id_val.to_string().trim_matches('"').to_string()
+                                };
+                                if !id_str.is_empty() && id_str != "null" {
+                                    pending_tool_calls[idx].id = id_str;
+                                }
+                            }
+                            if let Some(func) = tc.get("function") {
+                                if let Some(name_val) = func.get("name") {
+                                    let name_str = if let Some(s) = name_val.as_str() {
+                                        s.to_string()
+                                    } else {
+                                        name_val.to_string().trim_matches('"').to_string()
+                                    };
+                                    if !name_str.is_empty() && name_str != "null" {
+                                        pending_tool_calls[idx].name = name_str;
+                                    }
+                                }
+                                if let Some(args) = func.get("arguments").and_then(|v: &Value| v.as_str()) {
+                                    pending_tool_calls[idx].arguments.push_str(args);
+                                }
+                            }
+                            // Fallback: DashScope may put name at top level of tool_call
+                            if pending_tool_calls[idx].name.is_empty() {
+                                if let Some(name_val) = tc.get("name") {
+                                    let name_str = if let Some(s) = name_val.as_str() {
+                                        s.to_string()
+                                    } else {
+                                        name_val.to_string().trim_matches('"').to_string()
+                                    };
+                                    if !name_str.is_empty() && name_str != "null" {
+                                        pending_tool_calls[idx].name = name_str;
+                                    }
+                                }
+                            }
+                            // Fallback: try to extract name from arguments JSON if still empty
+                            if pending_tool_calls[idx].name.is_empty() && !pending_tool_calls[idx].arguments.is_empty() {
+                                if let Ok(args_val) = serde_json::from_str::<Value>(&pending_tool_calls[idx].arguments) {
+                                    if let Some(n) = args_val.get("name").and_then(|v| v.as_str()) {
+                                        pending_tool_calls[idx].name = n.to_string();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if let Some(fr) = choice.get("finish_reason").and_then(|v: &Value| v.as_str()) {
+                        if fr == "tool_calls" || fr == "function_call" {
+                            finish_reason_tool_calls = true;
+                        }
+                        if !fr.is_empty() && fr != "null" {
+                            done = true;
+                        }
+                    }
+
+                    // Fallback: DashScope may return tool_calls in choice.message instead of delta
+                    if let Some(msg) = choice.get("message") {
+                        if let Some(tool_calls_arr) = msg.get("tool_calls").and_then(|v| v.as_array()) {
+                            eprintln!("[stream_model] found tool_calls in choice.message: {}", serde_json::to_string(tool_calls_arr).unwrap_or_default());
+                            for tc in tool_calls_arr {
+                                let idx = tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                                while pending_tool_calls.len() <= idx {
+                                    pending_tool_calls.push(PendingToolCall { id: String::new(), name: String::new(), arguments: String::new() });
+                                }
+                                if let Some(id_val) = tc.get("id") {
+                                    let id_str = id_val.as_str().map(|s| s.to_string()).unwrap_or_else(|| id_val.to_string().trim_matches('"').to_string());
+                                    if !id_str.is_empty() && id_str != "null" {
+                                        pending_tool_calls[idx].id = id_str;
+                                    }
+                                }
+                                if let Some(func) = tc.get("function") {
+                                    if let Some(name_val) = func.get("name") {
+                                        let name_str = name_val.as_str().map(|s| s.to_string()).unwrap_or_else(|| name_val.to_string().trim_matches('"').to_string());
+                                        if !name_str.is_empty() && name_str != "null" {
+                                            pending_tool_calls[idx].name = name_str;
+                                        }
+                                    }
+                                    if let Some(args_val) = func.get("arguments") {
+                                        let args_str = args_val.as_str().map(|s| s.to_string()).unwrap_or_else(|| args_val.to_string());
+                                        if !args_str.is_empty() && pending_tool_calls[idx].arguments.is_empty() {
+                                            pending_tool_calls[idx].arguments = args_str;
+                                        }
+                                    }
+                                }
+                                // type may contain the tool name
+                                if pending_tool_calls[idx].name.is_empty() {
+                                    if let Some(tp) = tc.get("type").and_then(|v| v.as_str()) {
+                                        if tp != "function" && !tp.is_empty() {
+                                            pending_tool_calls[idx].name = tp.to_string();
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -1650,8 +2100,207 @@ async fn stream_model_chat_completion(
                     if !content_delta.is_empty() {
                         full_content.push_str(&content_delta);
                     }
+                    if let Some(delta_obj) = choice.get("delta") {
+                        if let Some(tool_calls_arr) = delta_obj.get("tool_calls").and_then(|v| v.as_array()) {
+                            for tc in tool_calls_arr {
+                                let idx = tc.get("index").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
+                                while pending_tool_calls.len() <= idx {
+                                    pending_tool_calls.push(PendingToolCall { id: String::new(), name: String::new(), arguments: String::new() });
+                                }
+                                if let Some(id) = tc.get("id").and_then(|v| v.as_str()) {
+                                    pending_tool_calls[idx].id = id.to_string();
+                                }
+                                let func = tc.get("function").unwrap_or(&Value::Null);
+                                if let Some(name) = func.get("name").and_then(|v| v.as_str()) {
+                                    pending_tool_calls[idx].name = name.to_string();
+                                }
+                                if let Some(args) = func.get("arguments").and_then(|v| v.as_str()) {
+                                    pending_tool_calls[idx].arguments.push_str(args);
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+
+        // Post-process: fix missing id/name from providers with non-standard streaming
+        for (i, ptc) in pending_tool_calls.iter_mut().enumerate() {
+            if ptc.id.is_empty() {
+                ptc.id = format!("call_{}", i);
+            }
+            // If name is empty but arguments look like they contain a tool call wrapper,
+            // try to infer from the provided tools
+            if ptc.name.is_empty() && !ptc.arguments.is_empty() {
+                if let Ok(args_val) = serde_json::from_str::<Value>(&ptc.arguments) {
+                    // Check if args contain a "name" field (some providers embed it)
+                    if let Some(n) = args_val.get("name").and_then(|v| v.as_str()) {
+                        ptc.name = n.to_string();
+                    }
+                }
+                // If still empty and we have exactly one tool in input, use that
+                if ptc.name.is_empty() {
+                    if let Some(ref tools) = input.tools {
+                        if let Some(tools_arr) = tools.as_array() {
+                            if tools_arr.len() == 1 {
+                                if let Some(n) = tools_arr[0].get("function").and_then(|f| f.get("name")).and_then(|v| v.as_str()) {
+                                    ptc.name = n.to_string();
+                                    eprintln!("[stream_model] inferred tool name from single tool definition: {}", n);
+                                }
+                            } else {
+                                // Try to match arguments keys against tool parameter schemas
+                                if let Ok(args_val) = serde_json::from_str::<Value>(&ptc.arguments) {
+                                    if let Some(args_obj) = args_val.as_object() {
+                                        let arg_keys: std::collections::HashSet<&str> = args_obj.keys().map(|k| k.as_str()).collect();
+                                        for tool_def in tools_arr {
+                                            if let Some(func) = tool_def.get("function") {
+                                                if let Some(params) = func.get("parameters").and_then(|p| p.get("properties")).and_then(|p| p.as_object()) {
+                                                    let param_keys: std::collections::HashSet<&str> = params.keys().map(|k| k.as_str()).collect();
+                                                    if !arg_keys.is_empty() && arg_keys.is_subset(&param_keys) {
+                                                        if let Some(n) = func.get("name").and_then(|v| v.as_str()) {
+                                                            ptc.name = n.to_string();
+                                                            eprintln!("[stream_model] inferred tool name by matching params: {}", n);
+                                                            break;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        eprintln!(
+            "[stream_model] finish_reason_tool_calls={}, pending_tool_calls.len={}, content_len={}",
+            finish_reason_tool_calls,
+            pending_tool_calls.len(),
+            full_content.len()
+        );
+        for (i, ptc) in pending_tool_calls.iter().enumerate() {
+            eprintln!(
+                "[stream_model] tool[{}]: id={}, name={}, args_len={}",
+                i, ptc.id, ptc.name, ptc.arguments.len()
+            );
+        }
+
+        // If LLM requested tool calls, handle them
+        // Use pending_tool_calls as source of truth (some providers like DashScope
+        // may not set finish_reason to "tool_calls")
+        if !pending_tool_calls.is_empty() {
+            let auto_exec = input.auto_execute_tools.unwrap_or(true);
+            let mut assistant_tool_calls_json: Vec<Value> = Vec::new();
+            for ptc in &pending_tool_calls {
+                assistant_tool_calls_json.push(json!({
+                    "id": ptc.id,
+                    "type": "function",
+                    "function": { "name": ptc.name, "arguments": ptc.arguments }
+                }));
+            }
+
+            let current_messages: Vec<Value> = if let Some(msgs) = &input.messages {
+                if let Some(arr) = msgs.as_array() { arr.clone() } else { vec![] }
+            } else {
+                vec![
+                    json!({"role": "system", "content": input.system}),
+                    json!({"role": "user", "content": input.user}),
+                ]
+            };
+
+            if !auto_exec {
+                // Emit tool_pending with all context needed for confirm_chat_tools
+                app.emit(
+                    "model-chat-stream",
+                    ModelChatStreamEvent {
+                        stream_id: stream_id.clone(),
+                        event: "tool_pending".to_string(),
+                        delta: None,
+                        reasoning: None,
+                        content: None,
+                        error: None,
+                        tool_call: Some(json!({
+                            "toolCalls": assistant_tool_calls_json,
+                            "messages": current_messages
+                        })),
+                        tool_result: None,
+                    },
+                )?;
+                // Emit done with empty content -- frontend will continue after confirmation
+                app.emit(
+                    "model-chat-stream",
+                    ModelChatStreamEvent {
+                        stream_id: stream_id.clone(),
+                        event: "done".to_string(),
+                        delta: None,
+                        reasoning: if full_reasoning.is_empty() { None } else { Some(full_reasoning) },
+                        content: Some(String::new()),
+                        error: None,
+                        tool_call: None,
+                        tool_result: None,
+                    },
+                )?;
+                return Ok(String::new());
+            }
+
+            // Auto-execute path (unchanged)
+            let conn = open_db(&app)?;
+            ensure_schema(&conn)?;
+            let mut follow_up_messages = current_messages;
+            follow_up_messages.push(json!({
+                "role": "assistant",
+                "tool_calls": assistant_tool_calls_json,
+                "content": if full_content.is_empty() { Value::Null } else { Value::String(full_content.clone()) }
+            }));
+
+            for ptc in &pending_tool_calls {
+                app.emit(
+                    "model-chat-stream",
+                    ModelChatStreamEvent {
+                        stream_id: stream_id.clone(),
+                        event: "tool_call".to_string(),
+                        delta: None,
+                        reasoning: None,
+                        content: None,
+                        error: None,
+                        tool_call: Some(json!({"name": ptc.name, "arguments": ptc.arguments})),
+                        tool_result: None,
+                    },
+                )?;
+
+                let args_val: Value = serde_json::from_str(&ptc.arguments).unwrap_or(Value::Null);
+                let result = execute_chat_tool(&conn, &ptc.name, &args_val);
+                let (success, result_json) = match result {
+                    Ok(v) => (true, v),
+                    Err(e) => (false, json!({"error": e.to_string()})),
+                };
+
+                app.emit(
+                    "model-chat-stream",
+                    ModelChatStreamEvent {
+                        stream_id: stream_id.clone(),
+                        event: "tool_result".to_string(),
+                        delta: None,
+                        reasoning: None,
+                        content: None,
+                        error: None,
+                        tool_call: None,
+                        tool_result: Some(json!({"name": ptc.name, "success": success, "data": result_json})),
+                    },
+                )?;
+
+                follow_up_messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": ptc.id,
+                    "content": serde_json::to_string(&result_json).unwrap_or_default()
+                }));
+            }
+
+            full_content = stream_follow_up(&app, &client, &endpoint, &config.api_key, &config.model_name,
+                follow_up_messages, input.max_tokens, input.temperature, &stream_id, full_content).await?;
         }
 
         app.emit(
@@ -1667,6 +2316,8 @@ async fn stream_model_chat_completion(
                 },
                 content: Some(full_content.clone()),
                 error: None,
+                tool_call: None,
+                tool_result: None,
             },
         )?;
 
@@ -1686,8 +2337,110 @@ async fn stream_model_chat_completion(
                     reasoning: None,
                     content: None,
                     error: Some(err.to_string()),
+                    tool_call: None,
+                    tool_result: None,
                 },
             );
+            Err(err.to_string())
+        }
+    }
+}
+
+#[tauri::command]
+async fn confirm_chat_tools(
+    app: tauri::AppHandle,
+    stream_id: String,
+    input: ConfirmChatToolsInput,
+) -> CmdResult<String> {
+    let stream_id_for_error = stream_id.clone();
+    let app_for_error = app.clone();
+    let result: std::result::Result<String, anyhow::Error> = (|| async move {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let config = resolve_model_config(&conn, input.config_id)?;
+        let endpoint = base_url_to_chat_endpoint(&config.base_url);
+        let client = Client::builder()
+            .timeout(Duration::from_secs(180))
+            .build()
+            .context("failed to build http client")?;
+
+        let tool_calls_arr = input.tool_calls.as_array()
+            .ok_or_else(|| anyhow!("toolCalls must be an array"))?;
+        let mut messages: Vec<Value> = input.messages.as_array()
+            .ok_or_else(|| anyhow!("messages must be an array"))?.clone();
+
+        // Add assistant message with tool_calls
+        messages.push(json!({
+            "role": "assistant",
+            "tool_calls": tool_calls_arr,
+            "content": Value::Null
+        }));
+
+        // Execute confirmed tools, mark others as cancelled
+        for tc_val in tool_calls_arr {
+            let tc_id = tc_val.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let func = tc_val.get("function").unwrap_or(&Value::Null);
+            let name = func.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            let args_str = func.get("arguments").and_then(|v| v.as_str()).unwrap_or("{}");
+
+            let is_confirmed = input.confirmed_names.contains(&name.to_string());
+
+            if is_confirmed {
+                let args_val: Value = serde_json::from_str(args_str).unwrap_or(Value::Null);
+                let result = execute_chat_tool(&conn, name, &args_val);
+                let (success, result_json) = match result {
+                    Ok(v) => (true, v),
+                    Err(e) => (false, json!({"error": e.to_string()})),
+                };
+
+                app.emit("model-chat-stream", ModelChatStreamEvent {
+                    stream_id: stream_id.clone(),
+                    event: "tool_result".to_string(),
+                    delta: None, reasoning: None, content: None, error: None,
+                    tool_call: None,
+                    tool_result: Some(json!({"name": name, "success": success, "data": result_json})),
+                })?;
+
+                messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": tc_id,
+                    "content": serde_json::to_string(&result_json).unwrap_or_default()
+                }));
+            } else {
+                messages.push(json!({
+                    "role": "tool",
+                    "tool_call_id": tc_id,
+                    "content": "{\"cancelled\": true, \"reason\": \"User declined this action\"}"
+                }));
+            }
+        }
+
+        let content = stream_follow_up(
+            &app, &client, &endpoint, &config.api_key, &config.model_name,
+            messages, input.max_tokens, input.temperature, &stream_id, String::new(),
+        ).await?;
+
+        app.emit("model-chat-stream", ModelChatStreamEvent {
+            stream_id: stream_id.clone(),
+            event: "done".to_string(),
+            delta: None, reasoning: None,
+            content: Some(content.clone()),
+            error: None, tool_call: None, tool_result: None,
+        })?;
+
+        Ok(content)
+    })().await;
+
+    match result {
+        Ok(content) => Ok(content),
+        Err(err) => {
+            let _ = app_for_error.emit("model-chat-stream", ModelChatStreamEvent {
+                stream_id: stream_id_for_error,
+                event: "error".to_string(),
+                delta: None, reasoning: None, content: None,
+                error: Some(err.to_string()),
+                tool_call: None, tool_result: None,
+            });
             Err(err.to_string())
         }
     }
@@ -4100,6 +4853,7 @@ pub fn run() {
             save_profile_settings,
             run_model_chat_completion,
             stream_model_chat_completion,
+            confirm_chat_tools,
             list_chat_threads,
             create_chat_thread,
             update_chat_thread,

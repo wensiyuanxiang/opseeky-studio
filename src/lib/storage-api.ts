@@ -19,6 +19,7 @@ import type {
   IdeaItem,
   JourneyEvent,
   JourneyLink,
+  ConfirmChatToolsInput,
   ModelChatInput,
   ModelChatStreamEvent,
   ModelConfig,
@@ -76,6 +77,10 @@ export function runModelChatCompletion(input: ModelChatInput) {
 
 export function streamModelChatCompletion(streamId: string, input: ModelChatInput) {
   return invoke<string>("stream_model_chat_completion", { streamId, input });
+}
+
+export function confirmChatTools(streamId: string, input: ConfirmChatToolsInput) {
+  return invoke<string>("confirm_chat_tools", { streamId, input });
 }
 
 export type { ModelChatStreamEvent };

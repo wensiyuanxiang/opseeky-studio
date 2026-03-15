@@ -36,10 +36,26 @@ export type SelectedRole =
   | { type: "persona"; personaId: string; name: string; occupation: string }
   | { type: "expert"; expertKey: string; titleZh: string; titleEn: string };
 
+export type ToolAction = {
+  name: string;
+  status: "calling" | "done" | "error" | "pending";
+  result?: unknown;
+  arguments?: string;
+};
+
+export type PendingToolData = {
+  toolCalls: unknown[];
+  messages: unknown[];
+  streamId: string;
+  configId?: string;
+};
+
 export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  toolActions?: ToolAction[];
+  pendingToolData?: PendingToolData;
 };
 
 export type PageContext = {
@@ -76,6 +92,7 @@ export type GlobalChatContextValue = {
   setMessages: (messages: ChatMessage[]) => void;
   getPersonaChatState: (opportunityId: string, personaId: string) => PersonaChatState;
   sendPersonaMessage: (opportunityId: string, personaId: string, content: string) => Promise<void>;
+  confirmPendingTools: (messageId: string, confirmed: boolean) => Promise<void>;
 };
 
 const GlobalChatContext = createContext<GlobalChatContextValue | null>(null);
@@ -84,17 +101,43 @@ function personaKey(opportunityId: string, personaId: string): string {
   return `${opportunityId}:${personaId}`;
 }
 
+function advisorSessionKey(topic: PageTopic, opportunityId?: string): string {
+  return `${topic}-${opportunityId ?? "general"}`;
+}
+
 export function GlobalChatProvider({ children }: { children: ReactNode }) {
   const [pageContext, setPageContextState] = useState<PageContext>(defaultContext);
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<"role-select" | "chat">("role-select");
   const [selectedRole, setSelectedRole] = useState<SelectedRole | null>(null);
-  const [messages, setMessagesState] = useState<ChatMessage[]>([]);
+  const [sessionMessages, setSessionMessages] = useState<Record<string, ChatMessage[]>>({});
   const [personaMessages, setPersonaMessages] = useState<Record<string, ChatMessage[]>>({});
   const [personaStreaming, setPersonaStreamingState] = useState<Record<string, string>>({});
   const [advisorStreaming, setAdvisorStreaming] = useState("");
   const streamUnlistenRef = useRef<(() => void) | null>(null);
   const advisorStreamUnlistenRef = useRef<(() => void) | null>(null);
+
+  const sessionKey = useMemo(
+    () => advisorSessionKey(pageContext.topic, pageContext.opportunityId),
+    [pageContext.topic, pageContext.opportunityId],
+  );
+
+  const messages =
+    selectedRole && (selectedRole.type === "advisor" || selectedRole.type === "expert")
+      ? sessionMessages[sessionKey] ?? []
+      : [];
+
+  const setMessagesState = useCallback(
+    (next: ChatMessage[] | ((prev: ChatMessage[]) => ChatMessage[])) => {
+      if (!selectedRole || (selectedRole.type !== "advisor" && selectedRole.type !== "expert")) return;
+      setSessionMessages((prev) => {
+        const current = prev[sessionKey] ?? [];
+        const nextList = typeof next === "function" ? next(current) : next;
+        return { ...prev, [sessionKey]: nextList };
+      });
+    },
+    [selectedRole, sessionKey],
+  );
 
   const setPageContext = useCallback((ctx: Partial<PageContext>) => {
     setPageContextState((prev) => ({ ...prev, ...ctx }));
@@ -105,20 +148,17 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
     if (!open) {
       setView("role-select");
       setSelectedRole(null);
-      setMessagesState([]);
     }
   }, []);
 
   const selectRole = useCallback((role: SelectedRole) => {
     setSelectedRole(role);
     setView("chat");
-    setMessagesState([]);
   }, []);
 
   const goBack = useCallback(() => {
     setView("role-select");
     setSelectedRole(null);
-    setMessagesState([]);
   }, []);
 
 
@@ -174,6 +214,13 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         const systemPrompt = buildPersonaSystemPrompt(persona, isZh);
         const streamId = `persona-${opportunityId}-${personaId}-${Date.now()}`;
 
+        const list = personaMessages[key] ?? [];
+        const apiMessages: Array<{ role: string; content: string }> = [
+          { role: "system", content: systemPrompt },
+          ...list.map((m) => ({ role: m.role, content: m.content || "" })),
+          { role: "user", content: text },
+        ];
+
         const unlisten = await listen<{
           streamId: string;
           event: string;
@@ -194,6 +241,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         const fullContent = await streamModelChatCompletion(streamId, {
           system: systemPrompt,
           user: text,
+          messages: apiMessages,
           maxTokens: 1024,
           temperature: 0.6,
         });
@@ -223,7 +271,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [setPersonaStreaming]
+    [setPersonaStreaming, personaMessages]
   );
 
   const isZh = true;
@@ -253,18 +301,20 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       try {
         const { streamModelChatCompletion } = await import("../lib/storage-api");
         const { getChatExpertByKey } = await import("../prompts/experts");
+        const { CHAT_TOOLS } = await import("../data/chat-tools");
         let system = "";
         if (selectedRole.type === "expert") {
           const expert = getChatExpertByKey(selectedRole.expertKey);
           system = isZh ? expert.systemZh : expert.systemEn;
         } else {
           system = isZh
-            ? `你是机会探索与创业分析助手。当前用户所在页面/主题：${pageContext.topicLabelZh}。${pageContext.summary ? `\n\n当前上下文摘要：\n${pageContext.summary}` : ""}\n\n请基于上述上下文与用户对话，帮助其澄清想法、缩小目标用户、发现关键问题或推进分析。回答简洁、可执行。`
-            : `You are an opportunity exploration and startup analysis assistant. Current page/theme: ${pageContext.topicLabelEn}.${pageContext.summary ? `\n\nContext summary:\n${pageContext.summary}` : ""}\n\nRespond based on this context; be concise and actionable.`;
+            ? `你是机会探索与创业分析助手。当前用户所在页面/主题：${pageContext.topicLabelZh}。${pageContext.summary ? `\n\n当前上下文摘要：\n${pageContext.summary}` : ""}\n\n请基于上述上下文与用户对话，帮助其澄清想法、缩小目标用户、发现关键问题或推进分析。回答简洁、可执行。\n\n你有能力帮用户保存想法、笔记、机会和项目到本地工作台。当用户提到"保存"、"记录"、"记下来"等意图时，主动调用对应工具。保存成功后告知用户。`
+            : `You are an opportunity exploration and startup analysis assistant. Current page/theme: ${pageContext.topicLabelEn}.${pageContext.summary ? `\n\nContext summary:\n${pageContext.summary}` : ""}\n\nRespond based on this context; be concise and actionable.\n\nYou can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, proactively call the corresponding tool.`;
         }
-        const conversation = conversationSoFar
-          .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
-          .join("\n\n");
+        const apiMessages: Array<{ role: string; content: string }> = [
+          { role: "system", content: system },
+          ...conversationSoFar.map((m) => ({ role: m.role, content: m.content || "" })),
+        ];
         const streamId = `advisor-${Date.now()}`;
 
         advisorStreamUnlistenRef.current?.();
@@ -273,9 +323,70 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
           event: string;
           delta?: string;
           content?: string;
+          toolCall?: { name: string; arguments: string; toolCalls?: unknown[]; messages?: unknown[] } | null;
+          toolResult?: { name: string; success: boolean; data: unknown } | null;
         }>("model-chat-stream", (event) => {
           if (event.payload.streamId !== streamId) return;
           if (event.payload.event === "error") return;
+
+          if (event.payload.event === "tool_pending" && event.payload.toolCall) {
+            const pending = event.payload.toolCall;
+            const toolCalls = (pending.toolCalls ?? []) as Array<{ id: string; function: { name: string; arguments: string } }>;
+            const pendingActions: ToolAction[] = toolCalls.map((tc) => ({
+              name: tc.function.name,
+              status: "pending" as const,
+              arguments: tc.function.arguments,
+            }));
+            setMessagesState((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                next[next.length - 1] = {
+                  ...last,
+                  toolActions: pendingActions,
+                  pendingToolData: {
+                    toolCalls: pending.toolCalls ?? [],
+                    messages: pending.messages ?? [],
+                    streamId,
+                  },
+                };
+              }
+              return next;
+            });
+            return;
+          }
+
+          if (event.payload.event === "tool_call" && event.payload.toolCall) {
+            const tc = event.payload.toolCall;
+            setMessagesState((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                const status: ToolAction["status"] = "calling";
+                const actions = [...(last.toolActions ?? []), { name: tc.name, status }];
+                next[next.length - 1] = { ...last, toolActions: actions };
+              }
+              return next;
+            });
+            return;
+          }
+
+          if (event.payload.event === "tool_result" && event.payload.toolResult) {
+            const tr = event.payload.toolResult;
+            setMessagesState((prev) => {
+              const next = [...prev];
+              const last = next[next.length - 1];
+              if (last && last.role === "assistant") {
+                const actions = (last.toolActions ?? []).map((a) =>
+                  a.name === tr.name ? { ...a, status: (tr.success ? "done" : "error") as ToolAction["status"], result: tr.data } : a
+                );
+                next[next.length - 1] = { ...last, toolActions: actions };
+              }
+              return next;
+            });
+            return;
+          }
+
           setAdvisorStreaming((prev) => {
             if (event.payload.event === "done" && event.payload.content != null)
               return event.payload.content;
@@ -287,22 +398,28 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
 
         const fullContent = await streamModelChatCompletion(streamId, {
           system,
-          user: conversation,
+          user: text,
+          messages: apiMessages,
           maxTokens: 1200,
           temperature: 0.4,
+          tools: CHAT_TOOLS,
+          autoExecuteTools: true,
         });
         advisorStreamUnlistenRef.current?.();
         advisorStreamUnlistenRef.current = null;
 
         const finalContent = (fullContent || "").trim();
         setAdvisorStreaming("");
-        setMessagesState((prev) => {
-          const next = [...prev];
-          const last = next[next.length - 1];
-          if (last && last.role === "assistant")
-            next[next.length - 1] = { ...last, content: finalContent };
-          return next;
-        });
+        if (finalContent) {
+          setMessagesState((prev) => {
+            const next = [...prev];
+            const last = next[next.length - 1];
+            if (last && last.role === "assistant")
+              next[next.length - 1] = { ...last, content: finalContent };
+            return next;
+          });
+        }
+        window.dispatchEvent(new CustomEvent("opseeky:workspace-updated"));
       } catch (e) {
         setAdvisorStreaming("");
         const errMsg = e instanceof Error ? e.message : String(e);
@@ -316,6 +433,98 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       }
     },
     [selectedRole, pageContext, messages, sendPersonaMessage, isZh]
+  );
+
+  const confirmPendingTools = useCallback(
+    async (messageId: string, confirmed: boolean) => {
+      const msg = messages.find((m) => m.id === messageId);
+      if (!msg?.pendingToolData) return;
+      const { toolCalls, messages: ctxMessages, streamId } = msg.pendingToolData;
+      const confirmedNames = confirmed
+        ? (msg.toolActions ?? []).map((a) => a.name)
+        : [];
+
+      setMessagesState((prev) =>
+        prev.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                toolActions: (m.toolActions ?? []).map((a) => ({
+                  ...a,
+                  status: (confirmed ? "calling" : "error") as ToolAction["status"],
+                })),
+                pendingToolData: undefined,
+              }
+            : m
+        )
+      );
+      setAdvisorStreaming("");
+
+      try {
+        const { confirmChatTools: callConfirm } = await import("../lib/storage-api");
+        const { listen } = await import("@tauri-apps/api/event");
+
+        const unlisten = await listen<{
+          streamId: string;
+          event: string;
+          delta?: string;
+          content?: string;
+          toolResult?: { name: string; success: boolean; data: unknown } | null;
+        }>("model-chat-stream", (event) => {
+          if (event.payload.streamId !== streamId) return;
+          if (event.payload.event === "tool_result" && event.payload.toolResult) {
+            const tr = event.payload.toolResult;
+            setMessagesState((prev) =>
+              prev.map((m) => {
+                if (m.id !== messageId) return m;
+                const actions = (m.toolActions ?? []).map((a) =>
+                  a.name === tr.name
+                    ? { ...a, status: (tr.success ? "done" : "error") as ToolAction["status"], result: tr.data }
+                    : a
+                );
+                return { ...m, toolActions: actions };
+              })
+            );
+            return;
+          }
+          if (event.payload.delta) {
+            setAdvisorStreaming((prev) => prev + event.payload.delta);
+          }
+          if (event.payload.event === "done" && event.payload.content != null) {
+            setAdvisorStreaming(event.payload.content);
+          }
+        });
+
+        const content = await callConfirm(streamId, {
+          toolCalls: toolCalls as unknown[],
+          confirmedNames,
+          messages: ctxMessages as unknown[],
+          maxTokens: 1200,
+          temperature: 0.4,
+        });
+        unlisten();
+
+        const finalContent = (content || "").trim();
+        setAdvisorStreaming("");
+        if (finalContent) {
+          setMessagesState((prev) =>
+            prev.map((m) =>
+              m.id === messageId ? { ...m, content: finalContent } : m
+            )
+          );
+        }
+        window.dispatchEvent(new CustomEvent("opseeky:workspace-updated"));
+      } catch (e) {
+        setAdvisorStreaming("");
+        const errMsg = e instanceof Error ? e.message : String(e);
+        setMessagesState((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, content: isZh ? `操作失败：${errMsg}` : `Error: ${errMsg}` } : m
+          )
+        );
+      }
+    },
+    [messages, isZh]
   );
 
   useEffect(() => {
@@ -343,6 +552,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       setMessages: setMessagesState,
       getPersonaChatState,
       sendPersonaMessage,
+      confirmPendingTools,
     }),
     [
       pageContext,
@@ -358,6 +568,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       sendMessage,
       getPersonaChatState,
       sendPersonaMessage,
+      confirmPendingTools,
     ]
   );
 

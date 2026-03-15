@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Plus, Search, Trash2, Edit3, Save, X, Lightbulb, Zap, ArrowUpRight } from "lucide-react";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
@@ -35,9 +35,28 @@ export function IdeasView({ isZh }: IdeasViewProps) {
   // Create visibility toggle
   const [showCreate, setShowCreate] = useState(false);
 
-  useEffect(() => {
-    refresh();
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const rows = await listIdeaItems();
+      setIdeas(rows);
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const onWorkspaceUpdated = () => void refresh();
+    window.addEventListener("opseeky:workspace-updated", onWorkspaceUpdated);
+    return () => window.removeEventListener("opseeky:workspace-updated", onWorkspaceUpdated);
+  }, [refresh]);
 
   useEffect(() => {
     setPageContext?.({
@@ -50,19 +69,6 @@ export function IdeasView({ isZh }: IdeasViewProps) {
       personas: [],
     });
   }, [setPageContext, isZh]);
-
-  const refresh = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const rows = await listIdeaItems();
-      setIdeas(rows);
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
