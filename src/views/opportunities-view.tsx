@@ -1,23 +1,32 @@
 import { FormEvent, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { Plus, Search, Trash2, Edit3, Save, X, Target, Filter } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { Plus, Search, Trash2, Edit3, Save, X, Target, Filter, ArrowUpRight } from "lucide-react";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
 import {
+  createJourneyEvent,
+  createJourneyLink,
   createOpportunitySession,
+  createProjectItem,
   deleteOpportunitySession,
+  listIdeaItems,
   listOpportunitySessions,
+  listProjectItems,
   updateOpportunitySession,
 } from "../lib/storage-api";
-import type { OpportunitySession } from "../types/storage";
+import type { IdeaItem, OpportunitySession, ProjectItem } from "../types/storage";
 import { DropdownSelect } from "../components/dropdown-select";
+import { previewFeatureConfig } from "../data/preview-config";
 
 type OpportunitiesViewProps = { isZh: boolean };
 
 export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const setPageContext = useGlobalChatOptional()?.setPageContext;
   const [sessions, setSessions] = useState<OpportunitySession[]>([]);
+  const [ideas, setIdeas] = useState<IdeaItem[]>([]);
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -26,6 +35,7 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
 
   // Form states
   const [title, setTitle] = useState("");
+  const [sourceIdeaId, setSourceIdeaId] = useState("");
   const [rawDescription, setRawDescription] = useState("");
   const [rawTargetUser, setRawTargetUser] = useState("");
   const [rawProblem, setRawProblem] = useState("");
@@ -45,6 +55,23 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
   useEffect(() => {
     refresh();
   }, []);
+
+  useEffect(() => {
+    listIdeaItems().then(setIdeas).catch(console.error);
+    listProjectItems().then(setProjects).catch(console.error);
+  }, []);
+
+  useEffect(() => {
+    const nextSourceIdeaId = searchParams.get("sourceIdeaId");
+    const nextTitle = searchParams.get("title");
+    const nextDescription = searchParams.get("description");
+    if (nextSourceIdeaId) {
+      setSourceIdeaId(nextSourceIdeaId);
+      setShowCreate(true);
+    }
+    if (nextTitle) setTitle(nextTitle);
+    if (nextDescription) setRawDescription(nextDescription);
+  }, [searchParams]);
 
   useEffect(() => {
     setPageContext?.({
@@ -77,6 +104,7 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
     try {
       const row = await createOpportunitySession({
         title: title.trim(),
+        sourceIdeaId: sourceIdeaId || null,
         rawDescription: rawDescription.trim(),
         rawTargetUser: rawTargetUser.trim(),
         rawProblem: rawProblem.trim(),
@@ -87,6 +115,7 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
       });
       setSessions([row, ...sessions]);
       setTitle("");
+      setSourceIdeaId("");
       setRawDescription("");
       setRawTargetUser("");
       setRawProblem("");
@@ -145,6 +174,43 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
     return i.title.toLowerCase().includes(kw) || i.rawTargetUser?.toLowerCase().includes(kw) || i.rawProblem?.toLowerCase().includes(kw);
   });
 
+  const canPromoteToProject = projects.length < previewFeatureConfig.projects.maxCount;
+
+  const promoteToProject = async (session: OpportunitySession) => {
+    if (!canPromoteToProject) return;
+    try {
+      const created = await createProjectItem({
+        title: session.title,
+        sourceOpportunityId: session.id,
+        summary: session.rawDescription,
+        nextAction: isZh ? "补齐 MVP 范围与首批任务卡" : "Define MVP scope and first task cards",
+        projectStatus: "planning",
+        mvpStatus: "scope",
+      });
+      await Promise.all([
+        createJourneyLink({
+          fromType: "opportunity",
+          fromId: session.id,
+          toType: "project",
+          toId: created.id,
+          relationType: "promoted_to_project",
+        }),
+        createJourneyEvent({
+          entityType: "project",
+          entityId: created.id,
+          eventType: "project_created",
+          eventTitle: isZh ? "机会升级为项目" : "Opportunity promoted to project",
+          eventSummary: session.title,
+          metadataJson: JSON.stringify({ sourceOpportunityId: session.id }),
+        }),
+      ]);
+      setProjects((curr) => [created, ...curr]);
+      navigate(`/projects/${created.id}`);
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
   return (
     <div className="immersive-workspace" style={{ maxWidth: 1000, margin: "0 auto", width: "100%" }}>
       <div className="glass-header" style={{ marginBottom: 32 }}>
@@ -187,6 +253,14 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
         </div>
       </div>
 
+      <div className="panel preview-banner" style={{ marginBottom: 24 }}>
+        <div>
+          <strong>{isZh ? "链路升级" : "Lifecycle Promotion"}</strong>
+          <p>{isZh ? `机会可以直接升级为项目。当前项目预览上限 ${previewFeatureConfig.projects.maxCount} 个。` : `You can promote an opportunity into a project. Preview limit: ${previewFeatureConfig.projects.maxCount} projects.`}</p>
+        </div>
+        <span className="tag tag-gray">{projects.length}/{previewFeatureConfig.projects.maxCount}</span>
+      </div>
+
       {showCreate && (
         <div className="panel" style={{ marginBottom: 32 }}>
           <div className="form-header-group">
@@ -203,6 +277,20 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
                   value={title}
                   onChange={e => setTitle(e.target.value)}
                   style={{ fontSize: "1.05rem", fontWeight: 500 }}
+                />
+              </label>
+            </div>
+
+            <div className="form-group" style={{ marginTop: 8 }}>
+              <label>
+                <span className="form-control-label">{isZh ? "来源想法" : "Source Idea"}</span>
+                <DropdownSelect
+                  value={sourceIdeaId}
+                  onChange={setSourceIdeaId}
+                  options={[
+                    { value: "", label: isZh ? "暂不关联" : "No link yet" },
+                    ...ideas.map((item) => ({ value: item.id, label: item.title })),
+                  ]}
                 />
               </label>
             </div>
@@ -337,6 +425,16 @@ export function OpportunitiesView({ isZh }: OpportunitiesViewProps) {
                   </div>
                 </div>
                 <div className="card-actions" style={{ marginTop: 8, justifyContent: "flex-start" }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                    onClick={() => void promoteToProject(sess)}
+                    disabled={!canPromoteToProject}
+                  >
+                    <ArrowUpRight size={14} />
+                    {isZh ? "升级为项目" : "Promote to project"}
+                  </button>
                   <button
                     type="button"
                     className="btn btn-primary"

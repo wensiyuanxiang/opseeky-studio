@@ -135,6 +135,7 @@ struct OpportunitySession {
     id: String,
     title: String,
     opportunity_type: String,
+    source_idea_id: Option<String>,
     raw_description: String,
     raw_target_user: String,
     raw_problem: String,
@@ -154,6 +155,7 @@ struct OpportunitySession {
 #[serde(rename_all = "camelCase")]
 struct CreateOpportunityInput {
     title: String,
+    source_idea_id: Option<String>,
     opportunity_type: Option<String>,
     raw_description: Option<String>,
     raw_target_user: Option<String>,
@@ -168,6 +170,7 @@ struct CreateOpportunityInput {
 #[serde(rename_all = "camelCase")]
 struct UpdateOpportunityInput {
     id: String,
+    source_idea_id: Option<String>,
     title: Option<String>,
     opportunity_type: Option<String>,
     raw_description: Option<String>,
@@ -179,6 +182,367 @@ struct UpdateOpportunityInput {
     bootstrap_status: Option<String>,
     bootstrap_current_step: Option<i64>,
     data_json: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectItem {
+    id: String,
+    title: String,
+    project_code: String,
+    source_opportunity_id: Option<String>,
+    product_id: Option<String>,
+    project_status: String,
+    mvp_status: String,
+    priority: String,
+    owner: String,
+    summary: String,
+    next_action: String,
+    target_release_at: Option<String>,
+    scope_json: String,
+    metrics_json: String,
+    sync_status: String,
+    sync_version: i64,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateProjectInput {
+    title: String,
+    project_code: Option<String>,
+    source_opportunity_id: Option<String>,
+    product_id: Option<String>,
+    project_status: Option<String>,
+    mvp_status: Option<String>,
+    priority: Option<String>,
+    owner: Option<String>,
+    summary: Option<String>,
+    next_action: Option<String>,
+    target_release_at: Option<String>,
+    scope_json: Option<String>,
+    metrics_json: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProjectInput {
+    id: String,
+    title: Option<String>,
+    project_code: Option<String>,
+    source_opportunity_id: Option<String>,
+    product_id: Option<String>,
+    project_status: Option<String>,
+    mvp_status: Option<String>,
+    priority: Option<String>,
+    owner: Option<String>,
+    summary: Option<String>,
+    next_action: Option<String>,
+    target_release_at: Option<String>,
+    scope_json: Option<String>,
+    metrics_json: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectTask {
+    id: String,
+    project_id: String,
+    title: String,
+    category: String,
+    status: String,
+    priority: String,
+    assignee: String,
+    estimate_hours: Option<i64>,
+    completion_percent: i64,
+    is_mvp: bool,
+    sort_order: i64,
+    notes: String,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateProjectTaskInput {
+    project_id: String,
+    title: String,
+    category: Option<String>,
+    status: Option<String>,
+    priority: Option<String>,
+    assignee: Option<String>,
+    estimate_hours: Option<i64>,
+    completion_percent: Option<i64>,
+    is_mvp: Option<bool>,
+    sort_order: Option<i64>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProjectTaskInput {
+    id: String,
+    title: Option<String>,
+    category: Option<String>,
+    status: Option<String>,
+    priority: Option<String>,
+    assignee: Option<String>,
+    estimate_hours: Option<i64>,
+    completion_percent: Option<i64>,
+    is_mvp: Option<bool>,
+    sort_order: Option<i64>,
+    notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectMilestone {
+    id: String,
+    project_id: String,
+    title: String,
+    status: String,
+    target_date: Option<String>,
+    completed_at: Option<String>,
+    summary: String,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateProjectMilestoneInput {
+    project_id: String,
+    title: String,
+    status: Option<String>,
+    target_date: Option<String>,
+    completed_at: Option<String>,
+    summary: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProjectMilestoneInput {
+    id: String,
+    title: Option<String>,
+    status: Option<String>,
+    target_date: Option<String>,
+    completed_at: Option<String>,
+    summary: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProductItem {
+    id: String,
+    title: String,
+    product_code: String,
+    source_project_id: Option<String>,
+    product_status: String,
+    launch_stage: String,
+    version: String,
+    target_user: String,
+    value_proposition: String,
+    distribution_channel: String,
+    current_users: i64,
+    current_revenue: i64,
+    health_status: String,
+    health_score: Option<i64>,
+    health_summary: String,
+    recent_status_summary: String,
+    recent_event_at: Option<String>,
+    roadmap_json: String,
+    sync_status: String,
+    sync_version: i64,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateProductInput {
+    title: String,
+    product_code: Option<String>,
+    source_project_id: Option<String>,
+    product_status: Option<String>,
+    launch_stage: Option<String>,
+    version: Option<String>,
+    target_user: Option<String>,
+    value_proposition: Option<String>,
+    distribution_channel: Option<String>,
+    current_users: Option<i64>,
+    current_revenue: Option<i64>,
+    health_status: Option<String>,
+    health_score: Option<i64>,
+    health_summary: Option<String>,
+    recent_status_summary: Option<String>,
+    roadmap_json: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateProductInput {
+    id: String,
+    title: Option<String>,
+    product_code: Option<String>,
+    source_project_id: Option<String>,
+    product_status: Option<String>,
+    launch_stage: Option<String>,
+    version: Option<String>,
+    target_user: Option<String>,
+    value_proposition: Option<String>,
+    distribution_channel: Option<String>,
+    current_users: Option<i64>,
+    current_revenue: Option<i64>,
+    health_status: Option<String>,
+    health_score: Option<i64>,
+    health_summary: Option<String>,
+    recent_status_summary: Option<String>,
+    recent_event_at: Option<String>,
+    roadmap_json: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RequirementItem {
+    id: String,
+    title: String,
+    source_type: String,
+    source_ref_id: Option<String>,
+    product_id: String,
+    project_id: Option<String>,
+    priority: String,
+    requirement_status: String,
+    mvp_related: bool,
+    version_target: String,
+    summary: String,
+    acceptance_criteria_json: String,
+    evidence_json: String,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateRequirementInput {
+    title: String,
+    source_type: Option<String>,
+    source_ref_id: Option<String>,
+    product_id: String,
+    project_id: Option<String>,
+    priority: Option<String>,
+    requirement_status: Option<String>,
+    mvp_related: Option<bool>,
+    version_target: Option<String>,
+    summary: Option<String>,
+    acceptance_criteria_json: Option<String>,
+    evidence_json: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateRequirementInput {
+    id: String,
+    title: Option<String>,
+    source_type: Option<String>,
+    source_ref_id: Option<String>,
+    product_id: Option<String>,
+    project_id: Option<String>,
+    priority: Option<String>,
+    requirement_status: Option<String>,
+    mvp_related: Option<bool>,
+    version_target: Option<String>,
+    summary: Option<String>,
+    acceptance_criteria_json: Option<String>,
+    evidence_json: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProductHealthSnapshot {
+    id: String,
+    product_id: String,
+    snapshot_date: String,
+    stage_health: i64,
+    mvp_health: i64,
+    delivery_health: i64,
+    feedback_health: i64,
+    growth_health: i64,
+    business_health: i64,
+    overall_health_score: i64,
+    summary: String,
+    risks_json: String,
+    signals_json: String,
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateProductHealthSnapshotInput {
+    product_id: String,
+    snapshot_date: Option<String>,
+    stage_health: Option<i64>,
+    mvp_health: Option<i64>,
+    delivery_health: Option<i64>,
+    feedback_health: Option<i64>,
+    growth_health: Option<i64>,
+    business_health: Option<i64>,
+    overall_health_score: Option<i64>,
+    summary: Option<String>,
+    risks_json: Option<String>,
+    signals_json: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JourneyLink {
+    id: String,
+    from_type: String,
+    from_id: String,
+    to_type: String,
+    to_id: String,
+    relation_type: String,
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateJourneyLinkInput {
+    from_type: String,
+    from_id: String,
+    to_type: String,
+    to_id: String,
+    relation_type: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JourneyEvent {
+    id: String,
+    entity_type: String,
+    entity_id: String,
+    product_id: Option<String>,
+    event_type: String,
+    event_title: String,
+    event_summary: String,
+    from_status: Option<String>,
+    to_status: Option<String>,
+    metadata_json: String,
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateJourneyEventInput {
+    entity_type: String,
+    entity_id: String,
+    product_id: Option<String>,
+    event_type: String,
+    event_title: String,
+    event_summary: Option<String>,
+    from_status: Option<String>,
+    to_status: Option<String>,
+    metadata_json: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -407,6 +771,7 @@ CREATE TABLE IF NOT EXISTS opportunity_sessions (
   id TEXT PRIMARY KEY,
   title TEXT NOT NULL,
   opportunity_type TEXT NOT NULL DEFAULT 'startup',
+  source_idea_id TEXT,
   raw_description TEXT NOT NULL DEFAULT '',
   raw_target_user TEXT NOT NULL DEFAULT '',
   raw_problem TEXT NOT NULL DEFAULT '',
@@ -423,6 +788,164 @@ CREATE TABLE IF NOT EXISTS opportunity_sessions (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT
 );
+
+CREATE TABLE IF NOT EXISTS project_items (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  project_code TEXT NOT NULL DEFAULT '',
+  source_opportunity_id TEXT,
+  product_id TEXT,
+  project_status TEXT NOT NULL DEFAULT 'planning',
+  mvp_status TEXT NOT NULL DEFAULT 'scope',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  owner TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  next_action TEXT NOT NULL DEFAULT '',
+  target_release_at TEXT,
+  scope_json TEXT NOT NULL DEFAULT '{}',
+  metrics_json TEXT NOT NULL DEFAULT '{}',
+  cloud_id TEXT,
+  sync_status TEXT NOT NULL DEFAULT 'local',
+  sync_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS project_tasks (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  category TEXT NOT NULL DEFAULT 'feature',
+  status TEXT NOT NULL DEFAULT 'todo',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  assignee TEXT NOT NULL DEFAULT '',
+  estimate_hours INTEGER,
+  completion_percent INTEGER NOT NULL DEFAULT 0,
+  is_mvp INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  notes TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT,
+  FOREIGN KEY(project_id) REFERENCES project_items(id)
+);
+
+CREATE TABLE IF NOT EXISTS project_milestones (
+  id TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'planned',
+  target_date TEXT,
+  completed_at TEXT,
+  summary TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT,
+  FOREIGN KEY(project_id) REFERENCES project_items(id)
+);
+
+CREATE TABLE IF NOT EXISTS product_items (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  product_code TEXT NOT NULL DEFAULT '',
+  source_project_id TEXT,
+  product_status TEXT NOT NULL DEFAULT 'incubating',
+  launch_stage TEXT NOT NULL DEFAULT 'mvp',
+  version TEXT NOT NULL DEFAULT '0.1.0',
+  target_user TEXT NOT NULL DEFAULT '',
+  value_proposition TEXT NOT NULL DEFAULT '',
+  distribution_channel TEXT NOT NULL DEFAULT '',
+  current_users INTEGER NOT NULL DEFAULT 0,
+  current_revenue INTEGER NOT NULL DEFAULT 0,
+  health_status TEXT NOT NULL DEFAULT 'watch',
+  health_score INTEGER,
+  health_summary TEXT NOT NULL DEFAULT '',
+  recent_status_summary TEXT NOT NULL DEFAULT '',
+  recent_event_at TEXT,
+  roadmap_json TEXT NOT NULL DEFAULT '{}',
+  cloud_id TEXT,
+  sync_status TEXT NOT NULL DEFAULT 'local',
+  sync_version INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS requirement_items (
+  id TEXT PRIMARY KEY,
+  title TEXT NOT NULL,
+  source_type TEXT NOT NULL DEFAULT 'manual',
+  source_ref_id TEXT,
+  product_id TEXT NOT NULL,
+  project_id TEXT,
+  priority TEXT NOT NULL DEFAULT 'medium',
+  requirement_status TEXT NOT NULL DEFAULT 'backlog',
+  mvp_related INTEGER NOT NULL DEFAULT 1,
+  version_target TEXT NOT NULL DEFAULT '',
+  summary TEXT NOT NULL DEFAULT '',
+  acceptance_criteria_json TEXT NOT NULL DEFAULT '[]',
+  evidence_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT,
+  FOREIGN KEY(product_id) REFERENCES product_items(id),
+  FOREIGN KEY(project_id) REFERENCES project_items(id)
+);
+
+CREATE TABLE IF NOT EXISTS product_health_snapshots (
+  id TEXT PRIMARY KEY,
+  product_id TEXT NOT NULL,
+  snapshot_date TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  stage_health INTEGER NOT NULL DEFAULT 50,
+  mvp_health INTEGER NOT NULL DEFAULT 50,
+  delivery_health INTEGER NOT NULL DEFAULT 50,
+  feedback_health INTEGER NOT NULL DEFAULT 50,
+  growth_health INTEGER NOT NULL DEFAULT 50,
+  business_health INTEGER NOT NULL DEFAULT 50,
+  overall_health_score INTEGER NOT NULL DEFAULT 50,
+  summary TEXT NOT NULL DEFAULT '',
+  risks_json TEXT NOT NULL DEFAULT '[]',
+  signals_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT,
+  FOREIGN KEY(product_id) REFERENCES product_items(id)
+);
+
+CREATE TABLE IF NOT EXISTS journey_links (
+  id TEXT PRIMARY KEY,
+  from_type TEXT NOT NULL,
+  from_id TEXT NOT NULL,
+  to_type TEXT NOT NULL,
+  to_id TEXT NOT NULL,
+  relation_type TEXT NOT NULL DEFAULT 'derived',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS journey_events (
+  id TEXT PRIMARY KEY,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  product_id TEXT,
+  event_type TEXT NOT NULL,
+  event_title TEXT NOT NULL,
+  event_summary TEXT NOT NULL DEFAULT '',
+  from_status TEXT,
+  to_status TEXT,
+  metadata_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  deleted_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_project_tasks_project_id ON project_tasks(project_id);
+CREATE INDEX IF NOT EXISTS idx_project_milestones_project_id ON project_milestones(project_id);
+CREATE INDEX IF NOT EXISTS idx_requirement_items_product_id ON requirement_items(product_id);
+CREATE INDEX IF NOT EXISTS idx_product_health_product_id ON product_health_snapshots(product_id);
+CREATE INDEX IF NOT EXISTS idx_journey_links_from ON journey_links(from_type, from_id);
+CREATE INDEX IF NOT EXISTS idx_journey_links_to ON journey_links(to_type, to_id);
+CREATE INDEX IF NOT EXISTS idx_journey_events_entity ON journey_events(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_journey_events_product_id ON journey_events(product_id);
 
 CREATE TABLE IF NOT EXISTS quick_diagnosis (
   id TEXT PRIMARY KEY,
@@ -448,6 +971,12 @@ CREATE TABLE IF NOT EXISTS quick_diagnosis (
     )
     .context("failed to create schema")?;
 
+    ensure_column(
+        conn,
+        "opportunity_sessions",
+        "source_idea_id",
+        "source_idea_id TEXT",
+    )?;
     ensure_column(
         conn,
         "opportunity_sessions",
@@ -1200,6 +1729,35 @@ ORDER BY updated_at DESC
     .map_err(|err| err.to_string())
 }
 
+const CHAT_THREADS_RETAIN_MAX: u32 = 100;
+
+fn trim_chat_threads_to_limit(conn: &Connection, limit: u32) -> Result<()> {
+    let count: u32 = conn.query_row(
+        "SELECT COUNT(*) FROM chat_threads WHERE deleted_at IS NULL",
+        [],
+        |row| row.get(0),
+    )?;
+    if count <= limit {
+        return Ok(());
+    }
+    let to_remove = count - limit;
+    let mut stmt = conn.prepare(
+        "
+        SELECT id FROM chat_threads
+        WHERE deleted_at IS NULL
+        ORDER BY updated_at ASC
+        LIMIT ?1
+        ",
+    )?;
+    let ids: Vec<String> = stmt
+        .query_map([to_remove], |row| row.get(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    for id in ids {
+        conn.execute("DELETE FROM chat_threads WHERE id = ?1", [id])?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn create_chat_thread(
     app: tauri::AppHandle,
@@ -1224,6 +1782,7 @@ INSERT INTO chat_threads (
                 input.last_message_preview.unwrap_or_default(),
             ],
         )?;
+        trim_chat_threads_to_limit(&conn, CHAT_THREADS_RETAIN_MAX)?;
         conn.query_row(
             "
 SELECT
@@ -1684,7 +2243,7 @@ fn list_opportunity_sessions(app: tauri::AppHandle) -> CmdResult<Vec<Opportunity
         let mut stmt = conn.prepare(
             "
 SELECT
-  id, title, opportunity_type, raw_description, raw_target_user, raw_problem,
+  id, title, opportunity_type, source_idea_id, raw_description, raw_target_user, raw_problem,
   phase, current_step, score_overall, bootstrap_status, bootstrap_current_step,
   data_json, sync_status, sync_version, created_at, updated_at
 FROM opportunity_sessions
@@ -1699,19 +2258,20 @@ ORDER BY updated_at DESC
                 id: row.get(0)?,
                 title: row.get(1)?,
                 opportunity_type: row.get(2)?,
-                raw_description: row.get(3)?,
-                raw_target_user: row.get(4)?,
-                raw_problem: row.get(5)?,
-                phase: row.get(6)?,
-                current_step: row.get(7)?,
-                score_overall: row.get(8)?,
-                bootstrap_status: row.get(9)?,
-                bootstrap_current_step: row.get(10)?,
-                data_json: row.get(11)?,
-                sync_status: row.get(12)?,
-                sync_version: row.get(13)?,
-                created_at: row.get(14)?,
-                updated_at: row.get(15)?,
+                source_idea_id: row.get(3)?,
+                raw_description: row.get(4)?,
+                raw_target_user: row.get(5)?,
+                raw_problem: row.get(6)?,
+                phase: row.get(7)?,
+                current_step: row.get(8)?,
+                score_overall: row.get(9)?,
+                bootstrap_status: row.get(10)?,
+                bootstrap_current_step: row.get(11)?,
+                data_json: row.get(12)?,
+                sync_status: row.get(13)?,
+                sync_version: row.get(14)?,
+                created_at: row.get(15)?,
+                updated_at: row.get(16)?,
             });
         }
         Ok(items)
@@ -1731,7 +2291,7 @@ fn get_opportunity_session(
             .query_row(
                 "
 SELECT
-  id, title, opportunity_type, raw_description, raw_target_user, raw_problem,
+  id, title, opportunity_type, source_idea_id, raw_description, raw_target_user, raw_problem,
   phase, current_step, score_overall, bootstrap_status, bootstrap_current_step,
   data_json, sync_status, sync_version, created_at, updated_at
 FROM opportunity_sessions
@@ -1743,19 +2303,20 @@ WHERE id = ?1 AND deleted_at IS NULL
                         id: row.get(0)?,
                         title: row.get(1)?,
                         opportunity_type: row.get(2)?,
-                        raw_description: row.get(3)?,
-                        raw_target_user: row.get(4)?,
-                        raw_problem: row.get(5)?,
-                        phase: row.get(6)?,
-                        current_step: row.get(7)?,
-                        score_overall: row.get(8)?,
-                        bootstrap_status: row.get(9)?,
-                        bootstrap_current_step: row.get(10)?,
-                        data_json: row.get(11)?,
-                        sync_status: row.get(12)?,
-                        sync_version: row.get(13)?,
-                        created_at: row.get(14)?,
-                        updated_at: row.get(15)?,
+                        source_idea_id: row.get(3)?,
+                        raw_description: row.get(4)?,
+                        raw_target_user: row.get(5)?,
+                        raw_problem: row.get(6)?,
+                        phase: row.get(7)?,
+                        current_step: row.get(8)?,
+                        score_overall: row.get(9)?,
+                        bootstrap_status: row.get(10)?,
+                        bootstrap_current_step: row.get(11)?,
+                        data_json: row.get(12)?,
+                        sync_status: row.get(13)?,
+                        sync_version: row.get(14)?,
+                        created_at: row.get(15)?,
+                        updated_at: row.get(16)?,
                     })
                 },
             )
@@ -1777,10 +2338,10 @@ fn create_opportunity_session(
         conn.execute(
             "
 INSERT INTO opportunity_sessions (
-  id, title, opportunity_type, raw_description, raw_target_user, raw_problem,
+  id, title, opportunity_type, source_idea_id, raw_description, raw_target_user, raw_problem,
   phase, current_step, score_overall, data_json
 )
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 ",
             params![
                 id,
@@ -1788,6 +2349,7 @@ VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
                 input
                     .opportunity_type
                     .unwrap_or_else(|| "startup".to_string()),
+                input.source_idea_id,
                 input.raw_description.unwrap_or_default(),
                 input.raw_target_user.unwrap_or_default(),
                 input.raw_problem.unwrap_or_default(),
@@ -1800,7 +2362,7 @@ VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
         let row = conn.query_row(
             "
 SELECT
-  id, title, opportunity_type, raw_description, raw_target_user, raw_problem,
+  id, title, opportunity_type, source_idea_id, raw_description, raw_target_user, raw_problem,
   phase, current_step, score_overall, bootstrap_status, bootstrap_current_step,
   data_json, sync_status, sync_version, created_at, updated_at
 FROM opportunity_sessions
@@ -1812,19 +2374,20 @@ WHERE id = ?1
                     id: row.get(0)?,
                     title: row.get(1)?,
                     opportunity_type: row.get(2)?,
-                    raw_description: row.get(3)?,
-                    raw_target_user: row.get(4)?,
-                    raw_problem: row.get(5)?,
-                    phase: row.get(6)?,
-                    current_step: row.get(7)?,
-                    score_overall: row.get(8)?,
-                    bootstrap_status: row.get(9)?,
-                    bootstrap_current_step: row.get(10)?,
-                    data_json: row.get(11)?,
-                    sync_status: row.get(12)?,
-                    sync_version: row.get(13)?,
-                    created_at: row.get(14)?,
-                    updated_at: row.get(15)?,
+                    source_idea_id: row.get(3)?,
+                    raw_description: row.get(4)?,
+                    raw_target_user: row.get(5)?,
+                    raw_problem: row.get(6)?,
+                    phase: row.get(7)?,
+                    current_step: row.get(8)?,
+                    score_overall: row.get(9)?,
+                    bootstrap_status: row.get(10)?,
+                    bootstrap_current_step: row.get(11)?,
+                    data_json: row.get(12)?,
+                    sync_status: row.get(13)?,
+                    sync_version: row.get(14)?,
+                    created_at: row.get(15)?,
+                    updated_at: row.get(16)?,
                 })
             },
         )?;
@@ -1845,16 +2408,17 @@ fn update_opportunity_session(
             "
 UPDATE opportunity_sessions
 SET title = COALESCE(?2, title),
-    opportunity_type = COALESCE(?3, opportunity_type),
-    raw_description = COALESCE(?4, raw_description),
-    raw_target_user = COALESCE(?5, raw_target_user),
-    raw_problem = COALESCE(?6, raw_problem),
-    phase = COALESCE(?7, phase),
-    current_step = COALESCE(?8, current_step),
-    score_overall = COALESCE(?9, score_overall),
-    bootstrap_status = COALESCE(?10, bootstrap_status),
-    bootstrap_current_step = COALESCE(?11, bootstrap_current_step),
-    data_json = COALESCE(?12, data_json),
+    source_idea_id = COALESCE(?3, source_idea_id),
+    opportunity_type = COALESCE(?4, opportunity_type),
+    raw_description = COALESCE(?5, raw_description),
+    raw_target_user = COALESCE(?6, raw_target_user),
+    raw_problem = COALESCE(?7, raw_problem),
+    phase = COALESCE(?8, phase),
+    current_step = COALESCE(?9, current_step),
+    score_overall = COALESCE(?10, score_overall),
+    bootstrap_status = COALESCE(?11, bootstrap_status),
+    bootstrap_current_step = COALESCE(?12, bootstrap_current_step),
+    data_json = COALESCE(?13, data_json),
     updated_at = CURRENT_TIMESTAMP,
     sync_status = CASE WHEN sync_status = 'local' THEN 'local' ELSE 'dirty' END,
     sync_version = sync_version + 1
@@ -1863,6 +2427,7 @@ WHERE id = ?1 AND deleted_at IS NULL
             params![
                 input.id,
                 input.title,
+                input.source_idea_id,
                 input.opportunity_type,
                 input.raw_description,
                 input.raw_target_user,
@@ -1878,7 +2443,7 @@ WHERE id = ?1 AND deleted_at IS NULL
         let row = conn.query_row(
             "
 SELECT
-  id, title, opportunity_type, raw_description, raw_target_user, raw_problem,
+  id, title, opportunity_type, source_idea_id, raw_description, raw_target_user, raw_problem,
   phase, current_step, score_overall, bootstrap_status, bootstrap_current_step,
   data_json, sync_status, sync_version, created_at, updated_at
 FROM opportunity_sessions
@@ -1890,19 +2455,20 @@ WHERE id = ?1 AND deleted_at IS NULL
                     id: row.get(0)?,
                     title: row.get(1)?,
                     opportunity_type: row.get(2)?,
-                    raw_description: row.get(3)?,
-                    raw_target_user: row.get(4)?,
-                    raw_problem: row.get(5)?,
-                    phase: row.get(6)?,
-                    current_step: row.get(7)?,
-                    score_overall: row.get(8)?,
-                    bootstrap_status: row.get(9)?,
-                    bootstrap_current_step: row.get(10)?,
-                    data_json: row.get(11)?,
-                    sync_status: row.get(12)?,
-                    sync_version: row.get(13)?,
-                    created_at: row.get(14)?,
-                    updated_at: row.get(15)?,
+                    source_idea_id: row.get(3)?,
+                    raw_description: row.get(4)?,
+                    raw_target_user: row.get(5)?,
+                    raw_problem: row.get(6)?,
+                    phase: row.get(7)?,
+                    current_step: row.get(8)?,
+                    score_overall: row.get(9)?,
+                    bootstrap_status: row.get(10)?,
+                    bootstrap_current_step: row.get(11)?,
+                    data_json: row.get(12)?,
+                    sync_status: row.get(13)?,
+                    sync_version: row.get(14)?,
+                    created_at: row.get(15)?,
+                    updated_at: row.get(16)?,
                 })
             },
         )?;
@@ -1942,6 +2508,1324 @@ WHERE id = ?1
             )?;
         }
         Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_project_items(app: tauri::AppHandle) -> CmdResult<Vec<ProjectItem>> {
+    (|| -> Result<Vec<ProjectItem>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT
+  id, title, project_code, source_opportunity_id, product_id, project_status,
+  mvp_status, priority, owner, summary, next_action, target_release_at,
+  scope_json, metrics_json, sync_status, sync_version, created_at, updated_at
+FROM project_items
+WHERE deleted_at IS NULL
+ORDER BY updated_at DESC
+",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(ProjectItem {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                project_code: row.get(2)?,
+                source_opportunity_id: row.get(3)?,
+                product_id: row.get(4)?,
+                project_status: row.get(5)?,
+                mvp_status: row.get(6)?,
+                priority: row.get(7)?,
+                owner: row.get(8)?,
+                summary: row.get(9)?,
+                next_action: row.get(10)?,
+                target_release_at: row.get(11)?,
+                scope_json: row.get(12)?,
+                metrics_json: row.get(13)?,
+                sync_status: row.get(14)?,
+                sync_version: row.get(15)?,
+                created_at: row.get(16)?,
+                updated_at: row.get(17)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn get_project_item(app: tauri::AppHandle, id: String) -> CmdResult<Option<ProjectItem>> {
+    (|| -> Result<Option<ProjectItem>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let row = conn
+            .query_row(
+                "
+SELECT
+  id, title, project_code, source_opportunity_id, product_id, project_status,
+  mvp_status, priority, owner, summary, next_action, target_release_at,
+  scope_json, metrics_json, sync_status, sync_version, created_at, updated_at
+FROM project_items
+WHERE id = ?1 AND deleted_at IS NULL
+",
+                [id],
+                |row| {
+                    Ok(ProjectItem {
+                        id: row.get(0)?,
+                        title: row.get(1)?,
+                        project_code: row.get(2)?,
+                        source_opportunity_id: row.get(3)?,
+                        product_id: row.get(4)?,
+                        project_status: row.get(5)?,
+                        mvp_status: row.get(6)?,
+                        priority: row.get(7)?,
+                        owner: row.get(8)?,
+                        summary: row.get(9)?,
+                        next_action: row.get(10)?,
+                        target_release_at: row.get(11)?,
+                        scope_json: row.get(12)?,
+                        metrics_json: row.get(13)?,
+                        sync_status: row.get(14)?,
+                        sync_version: row.get(15)?,
+                        created_at: row.get(16)?,
+                        updated_at: row.get(17)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_project_item(app: tauri::AppHandle, input: CreateProjectInput) -> CmdResult<ProjectItem> {
+    (|| -> Result<ProjectItem> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO project_items (
+  id, title, project_code, source_opportunity_id, product_id, project_status,
+  mvp_status, priority, owner, summary, next_action, target_release_at,
+  scope_json, metrics_json
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+",
+            params![
+                id,
+                input.title.trim(),
+                input.project_code.unwrap_or_default(),
+                input.source_opportunity_id,
+                input.product_id,
+                input.project_status.unwrap_or_else(|| "planning".to_string()),
+                input.mvp_status.unwrap_or_else(|| "scope".to_string()),
+                input.priority.unwrap_or_else(|| "medium".to_string()),
+                input.owner.unwrap_or_default(),
+                input.summary.unwrap_or_default(),
+                input.next_action.unwrap_or_default(),
+                input.target_release_at,
+                input.scope_json.unwrap_or_else(|| "{}".to_string()),
+                input.metrics_json.unwrap_or_else(|| "{}".to_string()),
+            ],
+        )?;
+        get_project_item(app, id)
+            .map_err(|err| anyhow!(err))?
+            .ok_or_else(|| anyhow!("failed to read created project"))
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn update_project_item(app: tauri::AppHandle, input: UpdateProjectInput) -> CmdResult<ProjectItem> {
+    (|| -> Result<ProjectItem> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE project_items
+SET title = COALESCE(?2, title),
+    project_code = COALESCE(?3, project_code),
+    source_opportunity_id = COALESCE(?4, source_opportunity_id),
+    product_id = COALESCE(?5, product_id),
+    project_status = COALESCE(?6, project_status),
+    mvp_status = COALESCE(?7, mvp_status),
+    priority = COALESCE(?8, priority),
+    owner = COALESCE(?9, owner),
+    summary = COALESCE(?10, summary),
+    next_action = COALESCE(?11, next_action),
+    target_release_at = COALESCE(?12, target_release_at),
+    scope_json = COALESCE(?13, scope_json),
+    metrics_json = COALESCE(?14, metrics_json),
+    updated_at = CURRENT_TIMESTAMP,
+    sync_status = CASE WHEN sync_status = 'local' THEN 'local' ELSE 'dirty' END,
+    sync_version = sync_version + 1
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            params![
+                input.id,
+                input.title,
+                input.project_code,
+                input.source_opportunity_id,
+                input.product_id,
+                input.project_status,
+                input.mvp_status,
+                input.priority,
+                input.owner,
+                input.summary,
+                input.next_action,
+                input.target_release_at,
+                input.scope_json,
+                input.metrics_json,
+            ],
+        )?;
+        get_project_item(app, input.id)
+            .map_err(|err| anyhow!(err))?
+            .ok_or_else(|| anyhow!("failed to read updated project"))
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn delete_project_item(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let sync_status: Option<String> = conn
+            .query_row(
+                "SELECT sync_status FROM project_items WHERE id = ?1 AND deleted_at IS NULL",
+                [id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(status) = sync_status {
+            let next_status = if status == "local" { "local" } else { "deleted" };
+            conn.execute(
+                "
+UPDATE project_items
+SET deleted_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP,
+    sync_status = ?2,
+    sync_version = sync_version + 1
+WHERE id = ?1
+",
+                params![id, next_status],
+            )?;
+        }
+        Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_project_tasks(app: tauri::AppHandle, project_id: String) -> CmdResult<Vec<ProjectTask>> {
+    (|| -> Result<Vec<ProjectTask>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT
+  id, project_id, title, category, status, priority, assignee, estimate_hours,
+  completion_percent, is_mvp, sort_order, notes, created_at, updated_at
+FROM project_tasks
+WHERE project_id = ?1 AND deleted_at IS NULL
+ORDER BY sort_order ASC, updated_at DESC
+",
+        )?;
+        let mut rows = stmt.query([project_id])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(ProjectTask {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                title: row.get(2)?,
+                category: row.get(3)?,
+                status: row.get(4)?,
+                priority: row.get(5)?,
+                assignee: row.get(6)?,
+                estimate_hours: row.get(7)?,
+                completion_percent: row.get(8)?,
+                is_mvp: row.get::<_, i64>(9)? == 1,
+                sort_order: row.get(10)?,
+                notes: row.get(11)?,
+                created_at: row.get(12)?,
+                updated_at: row.get(13)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_project_task(app: tauri::AppHandle, input: CreateProjectTaskInput) -> CmdResult<ProjectTask> {
+    (|| -> Result<ProjectTask> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO project_tasks (
+  id, project_id, title, category, status, priority, assignee, estimate_hours,
+  completion_percent, is_mvp, sort_order, notes
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+",
+            params![
+                id,
+                input.project_id,
+                input.title.trim(),
+                input.category.unwrap_or_else(|| "feature".to_string()),
+                input.status.unwrap_or_else(|| "todo".to_string()),
+                input.priority.unwrap_or_else(|| "medium".to_string()),
+                input.assignee.unwrap_or_default(),
+                input.estimate_hours,
+                input.completion_percent.unwrap_or(0),
+                if input.is_mvp.unwrap_or(true) { 1 } else { 0 },
+                input.sort_order.unwrap_or(0),
+                input.notes.unwrap_or_default(),
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, project_id, title, category, status, priority, assignee, estimate_hours,
+  completion_percent, is_mvp, sort_order, notes, created_at, updated_at
+FROM project_tasks
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [id],
+            |row| {
+                Ok(ProjectTask {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    category: row.get(3)?,
+                    status: row.get(4)?,
+                    priority: row.get(5)?,
+                    assignee: row.get(6)?,
+                    estimate_hours: row.get(7)?,
+                    completion_percent: row.get(8)?,
+                    is_mvp: row.get::<_, i64>(9)? == 1,
+                    sort_order: row.get(10)?,
+                    notes: row.get(11)?,
+                    created_at: row.get(12)?,
+                    updated_at: row.get(13)?,
+                })
+            },
+        )
+        .context("failed to read created project task")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn update_project_task(app: tauri::AppHandle, input: UpdateProjectTaskInput) -> CmdResult<ProjectTask> {
+    (|| -> Result<ProjectTask> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE project_tasks
+SET title = COALESCE(?2, title),
+    category = COALESCE(?3, category),
+    status = COALESCE(?4, status),
+    priority = COALESCE(?5, priority),
+    assignee = COALESCE(?6, assignee),
+    estimate_hours = COALESCE(?7, estimate_hours),
+    completion_percent = COALESCE(?8, completion_percent),
+    is_mvp = COALESCE(?9, is_mvp),
+    sort_order = COALESCE(?10, sort_order),
+    notes = COALESCE(?11, notes),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            params![
+                input.id,
+                input.title,
+                input.category,
+                input.status,
+                input.priority,
+                input.assignee,
+                input.estimate_hours,
+                input.completion_percent,
+                input.is_mvp.map(|v| if v { 1 } else { 0 }),
+                input.sort_order,
+                input.notes,
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, project_id, title, category, status, priority, assignee, estimate_hours,
+  completion_percent, is_mvp, sort_order, notes, created_at, updated_at
+FROM project_tasks
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [input.id],
+            |row| {
+                Ok(ProjectTask {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    category: row.get(3)?,
+                    status: row.get(4)?,
+                    priority: row.get(5)?,
+                    assignee: row.get(6)?,
+                    estimate_hours: row.get(7)?,
+                    completion_percent: row.get(8)?,
+                    is_mvp: row.get::<_, i64>(9)? == 1,
+                    sort_order: row.get(10)?,
+                    notes: row.get(11)?,
+                    created_at: row.get(12)?,
+                    updated_at: row.get(13)?,
+                })
+            },
+        )
+        .context("failed to read updated project task")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn delete_project_task(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE project_tasks
+SET deleted_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1
+",
+            [id],
+        )?;
+        Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_project_milestones(app: tauri::AppHandle, project_id: String) -> CmdResult<Vec<ProjectMilestone>> {
+    (|| -> Result<Vec<ProjectMilestone>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT
+  id, project_id, title, status, target_date, completed_at, summary, created_at, updated_at
+FROM project_milestones
+WHERE project_id = ?1 AND deleted_at IS NULL
+ORDER BY COALESCE(target_date, created_at) ASC
+",
+        )?;
+        let mut rows = stmt.query([project_id])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(ProjectMilestone {
+                id: row.get(0)?,
+                project_id: row.get(1)?,
+                title: row.get(2)?,
+                status: row.get(3)?,
+                target_date: row.get(4)?,
+                completed_at: row.get(5)?,
+                summary: row.get(6)?,
+                created_at: row.get(7)?,
+                updated_at: row.get(8)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_project_milestone(
+    app: tauri::AppHandle,
+    input: CreateProjectMilestoneInput,
+) -> CmdResult<ProjectMilestone> {
+    (|| -> Result<ProjectMilestone> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO project_milestones (id, project_id, title, status, target_date, completed_at, summary)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+",
+            params![
+                id,
+                input.project_id,
+                input.title.trim(),
+                input.status.unwrap_or_else(|| "planned".to_string()),
+                input.target_date,
+                input.completed_at,
+                input.summary.unwrap_or_default(),
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, project_id, title, status, target_date, completed_at, summary, created_at, updated_at
+FROM project_milestones
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [id],
+            |row| {
+                Ok(ProjectMilestone {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    status: row.get(3)?,
+                    target_date: row.get(4)?,
+                    completed_at: row.get(5)?,
+                    summary: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            },
+        )
+        .context("failed to read created project milestone")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn update_project_milestone(
+    app: tauri::AppHandle,
+    input: UpdateProjectMilestoneInput,
+) -> CmdResult<ProjectMilestone> {
+    (|| -> Result<ProjectMilestone> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE project_milestones
+SET title = COALESCE(?2, title),
+    status = COALESCE(?3, status),
+    target_date = COALESCE(?4, target_date),
+    completed_at = COALESCE(?5, completed_at),
+    summary = COALESCE(?6, summary),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            params![
+                input.id,
+                input.title,
+                input.status,
+                input.target_date,
+                input.completed_at,
+                input.summary,
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, project_id, title, status, target_date, completed_at, summary, created_at, updated_at
+FROM project_milestones
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [input.id],
+            |row| {
+                Ok(ProjectMilestone {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    status: row.get(3)?,
+                    target_date: row.get(4)?,
+                    completed_at: row.get(5)?,
+                    summary: row.get(6)?,
+                    created_at: row.get(7)?,
+                    updated_at: row.get(8)?,
+                })
+            },
+        )
+        .context("failed to read updated project milestone")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn delete_project_milestone(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE project_milestones
+SET deleted_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1
+",
+            [id],
+        )?;
+        Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_product_items(app: tauri::AppHandle) -> CmdResult<Vec<ProductItem>> {
+    (|| -> Result<Vec<ProductItem>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT
+  id, title, product_code, source_project_id, product_status, launch_stage, version,
+  target_user, value_proposition, distribution_channel, current_users, current_revenue,
+  health_status, health_score, health_summary, recent_status_summary, recent_event_at,
+  roadmap_json, sync_status, sync_version, created_at, updated_at
+FROM product_items
+WHERE deleted_at IS NULL
+ORDER BY updated_at DESC
+",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(ProductItem {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                product_code: row.get(2)?,
+                source_project_id: row.get(3)?,
+                product_status: row.get(4)?,
+                launch_stage: row.get(5)?,
+                version: row.get(6)?,
+                target_user: row.get(7)?,
+                value_proposition: row.get(8)?,
+                distribution_channel: row.get(9)?,
+                current_users: row.get(10)?,
+                current_revenue: row.get(11)?,
+                health_status: row.get(12)?,
+                health_score: row.get(13)?,
+                health_summary: row.get(14)?,
+                recent_status_summary: row.get(15)?,
+                recent_event_at: row.get(16)?,
+                roadmap_json: row.get(17)?,
+                sync_status: row.get(18)?,
+                sync_version: row.get(19)?,
+                created_at: row.get(20)?,
+                updated_at: row.get(21)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn get_product_item(app: tauri::AppHandle, id: String) -> CmdResult<Option<ProductItem>> {
+    (|| -> Result<Option<ProductItem>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let row = conn
+            .query_row(
+                "
+SELECT
+  id, title, product_code, source_project_id, product_status, launch_stage, version,
+  target_user, value_proposition, distribution_channel, current_users, current_revenue,
+  health_status, health_score, health_summary, recent_status_summary, recent_event_at,
+  roadmap_json, sync_status, sync_version, created_at, updated_at
+FROM product_items
+WHERE id = ?1 AND deleted_at IS NULL
+",
+                [id],
+                |row| {
+                    Ok(ProductItem {
+                        id: row.get(0)?,
+                        title: row.get(1)?,
+                        product_code: row.get(2)?,
+                        source_project_id: row.get(3)?,
+                        product_status: row.get(4)?,
+                        launch_stage: row.get(5)?,
+                        version: row.get(6)?,
+                        target_user: row.get(7)?,
+                        value_proposition: row.get(8)?,
+                        distribution_channel: row.get(9)?,
+                        current_users: row.get(10)?,
+                        current_revenue: row.get(11)?,
+                        health_status: row.get(12)?,
+                        health_score: row.get(13)?,
+                        health_summary: row.get(14)?,
+                        recent_status_summary: row.get(15)?,
+                        recent_event_at: row.get(16)?,
+                        roadmap_json: row.get(17)?,
+                        sync_status: row.get(18)?,
+                        sync_version: row.get(19)?,
+                        created_at: row.get(20)?,
+                        updated_at: row.get(21)?,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_product_item(app: tauri::AppHandle, input: CreateProductInput) -> CmdResult<ProductItem> {
+    (|| -> Result<ProductItem> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO product_items (
+  id, title, product_code, source_project_id, product_status, launch_stage, version,
+  target_user, value_proposition, distribution_channel, current_users, current_revenue,
+  health_status, health_score, health_summary, recent_status_summary, roadmap_json
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
+",
+            params![
+                id,
+                input.title.trim(),
+                input.product_code.unwrap_or_default(),
+                input.source_project_id,
+                input.product_status.unwrap_or_else(|| "incubating".to_string()),
+                input.launch_stage.unwrap_or_else(|| "mvp".to_string()),
+                input.version.unwrap_or_else(|| "0.1.0".to_string()),
+                input.target_user.unwrap_or_default(),
+                input.value_proposition.unwrap_or_default(),
+                input.distribution_channel.unwrap_or_default(),
+                input.current_users.unwrap_or(0),
+                input.current_revenue.unwrap_or(0),
+                input.health_status.unwrap_or_else(|| "watch".to_string()),
+                input.health_score,
+                input.health_summary.unwrap_or_default(),
+                input.recent_status_summary.unwrap_or_default(),
+                input.roadmap_json.unwrap_or_else(|| "{}".to_string()),
+            ],
+        )?;
+        get_product_item(app, id)
+            .map_err(|err| anyhow!(err))?
+            .ok_or_else(|| anyhow!("failed to read created product"))
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn update_product_item(app: tauri::AppHandle, input: UpdateProductInput) -> CmdResult<ProductItem> {
+    (|| -> Result<ProductItem> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE product_items
+SET title = COALESCE(?2, title),
+    product_code = COALESCE(?3, product_code),
+    source_project_id = COALESCE(?4, source_project_id),
+    product_status = COALESCE(?5, product_status),
+    launch_stage = COALESCE(?6, launch_stage),
+    version = COALESCE(?7, version),
+    target_user = COALESCE(?8, target_user),
+    value_proposition = COALESCE(?9, value_proposition),
+    distribution_channel = COALESCE(?10, distribution_channel),
+    current_users = COALESCE(?11, current_users),
+    current_revenue = COALESCE(?12, current_revenue),
+    health_status = COALESCE(?13, health_status),
+    health_score = COALESCE(?14, health_score),
+    health_summary = COALESCE(?15, health_summary),
+    recent_status_summary = COALESCE(?16, recent_status_summary),
+    recent_event_at = COALESCE(?17, recent_event_at),
+    roadmap_json = COALESCE(?18, roadmap_json),
+    updated_at = CURRENT_TIMESTAMP,
+    sync_status = CASE WHEN sync_status = 'local' THEN 'local' ELSE 'dirty' END,
+    sync_version = sync_version + 1
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            params![
+                input.id,
+                input.title,
+                input.product_code,
+                input.source_project_id,
+                input.product_status,
+                input.launch_stage,
+                input.version,
+                input.target_user,
+                input.value_proposition,
+                input.distribution_channel,
+                input.current_users,
+                input.current_revenue,
+                input.health_status,
+                input.health_score,
+                input.health_summary,
+                input.recent_status_summary,
+                input.recent_event_at,
+                input.roadmap_json,
+            ],
+        )?;
+        get_product_item(app, input.id)
+            .map_err(|err| anyhow!(err))?
+            .ok_or_else(|| anyhow!("failed to read updated product"))
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn delete_product_item(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let sync_status: Option<String> = conn
+            .query_row(
+                "SELECT sync_status FROM product_items WHERE id = ?1 AND deleted_at IS NULL",
+                [id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if let Some(status) = sync_status {
+            let next_status = if status == "local" { "local" } else { "deleted" };
+            conn.execute(
+                "
+UPDATE product_items
+SET deleted_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP,
+    sync_status = ?2,
+    sync_version = sync_version + 1
+WHERE id = ?1
+",
+                params![id, next_status],
+            )?;
+        }
+        Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_requirement_items(app: tauri::AppHandle, product_id: Option<String>) -> CmdResult<Vec<RequirementItem>> {
+    (|| -> Result<Vec<RequirementItem>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let sql = if product_id.is_some() {
+            "
+SELECT
+  id, title, source_type, source_ref_id, product_id, project_id, priority,
+  requirement_status, mvp_related, version_target, summary, acceptance_criteria_json,
+  evidence_json, created_at, updated_at
+FROM requirement_items
+WHERE product_id = ?1 AND deleted_at IS NULL
+ORDER BY updated_at DESC
+"
+        } else {
+            "
+SELECT
+  id, title, source_type, source_ref_id, product_id, project_id, priority,
+  requirement_status, mvp_related, version_target, summary, acceptance_criteria_json,
+  evidence_json, created_at, updated_at
+FROM requirement_items
+WHERE deleted_at IS NULL
+ORDER BY updated_at DESC
+"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let mut rows = if let Some(pid) = product_id {
+            stmt.query([pid])?
+        } else {
+            stmt.query([])?
+        };
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(RequirementItem {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                source_type: row.get(2)?,
+                source_ref_id: row.get(3)?,
+                product_id: row.get(4)?,
+                project_id: row.get(5)?,
+                priority: row.get(6)?,
+                requirement_status: row.get(7)?,
+                mvp_related: row.get::<_, i64>(8)? == 1,
+                version_target: row.get(9)?,
+                summary: row.get(10)?,
+                acceptance_criteria_json: row.get(11)?,
+                evidence_json: row.get(12)?,
+                created_at: row.get(13)?,
+                updated_at: row.get(14)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_requirement_item(
+    app: tauri::AppHandle,
+    input: CreateRequirementInput,
+) -> CmdResult<RequirementItem> {
+    (|| -> Result<RequirementItem> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO requirement_items (
+  id, title, source_type, source_ref_id, product_id, project_id, priority,
+  requirement_status, mvp_related, version_target, summary, acceptance_criteria_json, evidence_json
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+",
+            params![
+                id,
+                input.title.trim(),
+                input.source_type.unwrap_or_else(|| "manual".to_string()),
+                input.source_ref_id,
+                input.product_id,
+                input.project_id,
+                input.priority.unwrap_or_else(|| "medium".to_string()),
+                input.requirement_status.unwrap_or_else(|| "backlog".to_string()),
+                if input.mvp_related.unwrap_or(true) { 1 } else { 0 },
+                input.version_target.unwrap_or_default(),
+                input.summary.unwrap_or_default(),
+                input.acceptance_criteria_json.unwrap_or_else(|| "[]".to_string()),
+                input.evidence_json.unwrap_or_else(|| "{}".to_string()),
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, title, source_type, source_ref_id, product_id, project_id, priority,
+  requirement_status, mvp_related, version_target, summary, acceptance_criteria_json,
+  evidence_json, created_at, updated_at
+FROM requirement_items
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [id],
+            |row| {
+                Ok(RequirementItem {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    source_type: row.get(2)?,
+                    source_ref_id: row.get(3)?,
+                    product_id: row.get(4)?,
+                    project_id: row.get(5)?,
+                    priority: row.get(6)?,
+                    requirement_status: row.get(7)?,
+                    mvp_related: row.get::<_, i64>(8)? == 1,
+                    version_target: row.get(9)?,
+                    summary: row.get(10)?,
+                    acceptance_criteria_json: row.get(11)?,
+                    evidence_json: row.get(12)?,
+                    created_at: row.get(13)?,
+                    updated_at: row.get(14)?,
+                })
+            },
+        )
+        .context("failed to read created requirement")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn update_requirement_item(
+    app: tauri::AppHandle,
+    input: UpdateRequirementInput,
+) -> CmdResult<RequirementItem> {
+    (|| -> Result<RequirementItem> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE requirement_items
+SET title = COALESCE(?2, title),
+    source_type = COALESCE(?3, source_type),
+    source_ref_id = COALESCE(?4, source_ref_id),
+    product_id = COALESCE(?5, product_id),
+    project_id = COALESCE(?6, project_id),
+    priority = COALESCE(?7, priority),
+    requirement_status = COALESCE(?8, requirement_status),
+    mvp_related = COALESCE(?9, mvp_related),
+    version_target = COALESCE(?10, version_target),
+    summary = COALESCE(?11, summary),
+    acceptance_criteria_json = COALESCE(?12, acceptance_criteria_json),
+    evidence_json = COALESCE(?13, evidence_json),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            params![
+                input.id,
+                input.title,
+                input.source_type,
+                input.source_ref_id,
+                input.product_id,
+                input.project_id,
+                input.priority,
+                input.requirement_status,
+                input.mvp_related.map(|v| if v { 1 } else { 0 }),
+                input.version_target,
+                input.summary,
+                input.acceptance_criteria_json,
+                input.evidence_json,
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, title, source_type, source_ref_id, product_id, project_id, priority,
+  requirement_status, mvp_related, version_target, summary, acceptance_criteria_json,
+  evidence_json, created_at, updated_at
+FROM requirement_items
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [input.id],
+            |row| {
+                Ok(RequirementItem {
+                    id: row.get(0)?,
+                    title: row.get(1)?,
+                    source_type: row.get(2)?,
+                    source_ref_id: row.get(3)?,
+                    product_id: row.get(4)?,
+                    project_id: row.get(5)?,
+                    priority: row.get(6)?,
+                    requirement_status: row.get(7)?,
+                    mvp_related: row.get::<_, i64>(8)? == 1,
+                    version_target: row.get(9)?,
+                    summary: row.get(10)?,
+                    acceptance_criteria_json: row.get(11)?,
+                    evidence_json: row.get(12)?,
+                    created_at: row.get(13)?,
+                    updated_at: row.get(14)?,
+                })
+            },
+        )
+        .context("failed to read updated requirement")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn delete_requirement_item(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE requirement_items
+SET deleted_at = CURRENT_TIMESTAMP,
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1
+",
+            [id],
+        )?;
+        Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_product_health_snapshots(
+    app: tauri::AppHandle,
+    product_id: Option<String>,
+) -> CmdResult<Vec<ProductHealthSnapshot>> {
+    (|| -> Result<Vec<ProductHealthSnapshot>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let sql = if product_id.is_some() {
+            "
+SELECT
+  id, product_id, snapshot_date, stage_health, mvp_health, delivery_health,
+  feedback_health, growth_health, business_health, overall_health_score,
+  summary, risks_json, signals_json, created_at
+FROM product_health_snapshots
+WHERE product_id = ?1 AND deleted_at IS NULL
+ORDER BY snapshot_date DESC, created_at DESC
+"
+        } else {
+            "
+SELECT
+  id, product_id, snapshot_date, stage_health, mvp_health, delivery_health,
+  feedback_health, growth_health, business_health, overall_health_score,
+  summary, risks_json, signals_json, created_at
+FROM product_health_snapshots
+WHERE deleted_at IS NULL
+ORDER BY snapshot_date DESC, created_at DESC
+"
+        };
+        let mut stmt = conn.prepare(sql)?;
+        let mut rows = if let Some(pid) = product_id {
+            stmt.query([pid])?
+        } else {
+            stmt.query([])?
+        };
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(ProductHealthSnapshot {
+                id: row.get(0)?,
+                product_id: row.get(1)?,
+                snapshot_date: row.get(2)?,
+                stage_health: row.get(3)?,
+                mvp_health: row.get(4)?,
+                delivery_health: row.get(5)?,
+                feedback_health: row.get(6)?,
+                growth_health: row.get(7)?,
+                business_health: row.get(8)?,
+                overall_health_score: row.get(9)?,
+                summary: row.get(10)?,
+                risks_json: row.get(11)?,
+                signals_json: row.get(12)?,
+                created_at: row.get(13)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_product_health_snapshot(
+    app: tauri::AppHandle,
+    input: CreateProductHealthSnapshotInput,
+) -> CmdResult<ProductHealthSnapshot> {
+    (|| -> Result<ProductHealthSnapshot> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO product_health_snapshots (
+  id, product_id, snapshot_date, stage_health, mvp_health, delivery_health,
+  feedback_health, growth_health, business_health, overall_health_score,
+  summary, risks_json, signals_json
+) VALUES (?1, ?2, COALESCE(?3, CURRENT_TIMESTAMP), ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+",
+            params![
+                id,
+                input.product_id,
+                input.snapshot_date,
+                input.stage_health.unwrap_or(60),
+                input.mvp_health.unwrap_or(60),
+                input.delivery_health.unwrap_or(60),
+                input.feedback_health.unwrap_or(60),
+                input.growth_health.unwrap_or(60),
+                input.business_health.unwrap_or(60),
+                input.overall_health_score.unwrap_or(60),
+                input.summary.unwrap_or_default(),
+                input.risks_json.unwrap_or_else(|| "[]".to_string()),
+                input.signals_json.unwrap_or_else(|| "[]".to_string()),
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, product_id, snapshot_date, stage_health, mvp_health, delivery_health,
+  feedback_health, growth_health, business_health, overall_health_score,
+  summary, risks_json, signals_json, created_at
+FROM product_health_snapshots
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [id],
+            |row| {
+                Ok(ProductHealthSnapshot {
+                    id: row.get(0)?,
+                    product_id: row.get(1)?,
+                    snapshot_date: row.get(2)?,
+                    stage_health: row.get(3)?,
+                    mvp_health: row.get(4)?,
+                    delivery_health: row.get(5)?,
+                    feedback_health: row.get(6)?,
+                    growth_health: row.get(7)?,
+                    business_health: row.get(8)?,
+                    overall_health_score: row.get(9)?,
+                    summary: row.get(10)?,
+                    risks_json: row.get(11)?,
+                    signals_json: row.get(12)?,
+                    created_at: row.get(13)?,
+                })
+            },
+        )
+        .context("failed to read created health snapshot")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_journey_links(
+    app: tauri::AppHandle,
+    from_type: Option<String>,
+    from_id: Option<String>,
+    to_type: Option<String>,
+    to_id: Option<String>,
+) -> CmdResult<Vec<JourneyLink>> {
+    (|| -> Result<Vec<JourneyLink>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT id, from_type, from_id, to_type, to_id, relation_type, created_at
+FROM journey_links
+WHERE deleted_at IS NULL
+  AND (?1 IS NULL OR from_type = ?1)
+  AND (?2 IS NULL OR from_id = ?2)
+  AND (?3 IS NULL OR to_type = ?3)
+  AND (?4 IS NULL OR to_id = ?4)
+ORDER BY created_at DESC
+",
+        )?;
+        let mut rows = stmt.query(params![from_type, from_id, to_type, to_id])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(JourneyLink {
+                id: row.get(0)?,
+                from_type: row.get(1)?,
+                from_id: row.get(2)?,
+                to_type: row.get(3)?,
+                to_id: row.get(4)?,
+                relation_type: row.get(5)?,
+                created_at: row.get(6)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_journey_link(app: tauri::AppHandle, input: CreateJourneyLinkInput) -> CmdResult<JourneyLink> {
+    (|| -> Result<JourneyLink> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO journey_links (id, from_type, from_id, to_type, to_id, relation_type)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+",
+            params![
+                id,
+                input.from_type,
+                input.from_id,
+                input.to_type,
+                input.to_id,
+                input.relation_type.unwrap_or_else(|| "derived".to_string()),
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT id, from_type, from_id, to_type, to_id, relation_type, created_at
+FROM journey_links
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [id],
+            |row| {
+                Ok(JourneyLink {
+                    id: row.get(0)?,
+                    from_type: row.get(1)?,
+                    from_id: row.get(2)?,
+                    to_type: row.get(3)?,
+                    to_id: row.get(4)?,
+                    relation_type: row.get(5)?,
+                    created_at: row.get(6)?,
+                })
+            },
+        )
+        .context("failed to read created journey link")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_journey_events(
+    app: tauri::AppHandle,
+    entity_type: Option<String>,
+    entity_id: Option<String>,
+    product_id: Option<String>,
+) -> CmdResult<Vec<JourneyEvent>> {
+    (|| -> Result<Vec<JourneyEvent>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT
+  id, entity_type, entity_id, product_id, event_type, event_title, event_summary,
+  from_status, to_status, metadata_json, created_at
+FROM journey_events
+WHERE deleted_at IS NULL
+  AND (?1 IS NULL OR entity_type = ?1)
+  AND (?2 IS NULL OR entity_id = ?2)
+  AND (?3 IS NULL OR product_id = ?3)
+ORDER BY created_at DESC
+",
+        )?;
+        let mut rows = stmt.query(params![entity_type, entity_id, product_id])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(JourneyEvent {
+                id: row.get(0)?,
+                entity_type: row.get(1)?,
+                entity_id: row.get(2)?,
+                product_id: row.get(3)?,
+                event_type: row.get(4)?,
+                event_title: row.get(5)?,
+                event_summary: row.get(6)?,
+                from_status: row.get(7)?,
+                to_status: row.get(8)?,
+                metadata_json: row.get(9)?,
+                created_at: row.get(10)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_journey_event(app: tauri::AppHandle, input: CreateJourneyEventInput) -> CmdResult<JourneyEvent> {
+    (|| -> Result<JourneyEvent> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO journey_events (
+  id, entity_type, entity_id, product_id, event_type, event_title, event_summary,
+  from_status, to_status, metadata_json
+) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+",
+            params![
+                id,
+                input.entity_type,
+                input.entity_id,
+                input.product_id,
+                input.event_type,
+                input.event_title,
+                input.event_summary.unwrap_or_default(),
+                input.from_status,
+                input.to_status,
+                input.metadata_json.unwrap_or_else(|| "{}".to_string()),
+            ],
+        )?;
+        conn.query_row(
+            "
+SELECT
+  id, entity_type, entity_id, product_id, event_type, event_title, event_summary,
+  from_status, to_status, metadata_json, created_at
+FROM journey_events
+WHERE id = ?1 AND deleted_at IS NULL
+",
+            [id],
+            |row| {
+                Ok(JourneyEvent {
+                    id: row.get(0)?,
+                    entity_type: row.get(1)?,
+                    entity_id: row.get(2)?,
+                    product_id: row.get(3)?,
+                    event_type: row.get(4)?,
+                    event_title: row.get(5)?,
+                    event_summary: row.get(6)?,
+                    from_status: row.get(7)?,
+                    to_status: row.get(8)?,
+                    metadata_json: row.get(9)?,
+                    created_at: row.get(10)?,
+                })
+            },
+        )
+        .context("failed to read created journey event")
     })()
     .map_err(|err| err.to_string())
 }
@@ -2233,6 +4117,34 @@ pub fn run() {
             create_opportunity_session,
             update_opportunity_session,
             delete_opportunity_session,
+            list_project_items,
+            get_project_item,
+            create_project_item,
+            update_project_item,
+            delete_project_item,
+            list_project_tasks,
+            create_project_task,
+            update_project_task,
+            delete_project_task,
+            list_project_milestones,
+            create_project_milestone,
+            update_project_milestone,
+            delete_project_milestone,
+            list_product_items,
+            get_product_item,
+            create_product_item,
+            update_product_item,
+            delete_product_item,
+            list_requirement_items,
+            create_requirement_item,
+            update_requirement_item,
+            delete_requirement_item,
+            list_product_health_snapshots,
+            create_product_health_snapshot,
+            list_journey_links,
+            create_journey_link,
+            list_journey_events,
+            create_journey_event,
             list_quick_diagnoses,
             get_quick_diagnosis,
             create_quick_diagnosis,

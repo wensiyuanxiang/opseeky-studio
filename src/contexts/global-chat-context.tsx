@@ -15,6 +15,11 @@ export type PageTopic =
   | "idea_detail"
   | "opportunities_list"
   | "opportunity_detail"
+  | "projects_list"
+  | "project_detail"
+  | "products_list"
+  | "product_detail"
+  | "product_view"
   | "quick_analysis"
   | "deep_analysis"
   | "general";

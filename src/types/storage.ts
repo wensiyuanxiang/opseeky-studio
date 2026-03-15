@@ -152,6 +152,7 @@ export type OpportunitySession = {
   id: string;
   title: string;
   opportunityType: string;
+  sourceIdeaId: string | null;
   rawDescription: string;
   rawTargetUser: string;
   rawProblem: string;
@@ -169,6 +170,7 @@ export type OpportunitySession = {
 
 export type CreateOpportunityInput = {
   title: string;
+  sourceIdeaId?: string | null;
   opportunityType?: string;
   rawDescription?: string;
   rawTargetUser?: string;
@@ -181,6 +183,7 @@ export type CreateOpportunityInput = {
 
 export type UpdateOpportunityInput = {
   id: string;
+  sourceIdeaId?: string | null;
   title?: string;
   opportunityType?: string;
   rawDescription?: string;
@@ -232,4 +235,323 @@ export type UpdateQuickDiagnosisInput = {
   verdict?: string;
   score?: number;
   upgradedToSessionId?: string;
+};
+
+export type ProjectItem = {
+  id: string;
+  title: string;
+  projectCode: string;
+  sourceOpportunityId: string | null;
+  productId: string | null;
+  projectStatus: string;
+  mvpStatus: string;
+  priority: string;
+  owner: string;
+  summary: string;
+  nextAction: string;
+  targetReleaseAt: string | null;
+  scopeJson: string;
+  metricsJson: string;
+  syncStatus: SyncStatus;
+  syncVersion: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateProjectInput = {
+  title: string;
+  projectCode?: string;
+  sourceOpportunityId?: string | null;
+  productId?: string | null;
+  projectStatus?: string;
+  mvpStatus?: string;
+  priority?: string;
+  owner?: string;
+  summary?: string;
+  nextAction?: string;
+  targetReleaseAt?: string | null;
+  scopeJson?: string;
+  metricsJson?: string;
+};
+
+export type UpdateProjectInput = {
+  id: string;
+  title?: string;
+  projectCode?: string;
+  sourceOpportunityId?: string | null;
+  productId?: string | null;
+  projectStatus?: string;
+  mvpStatus?: string;
+  priority?: string;
+  owner?: string;
+  summary?: string;
+  nextAction?: string;
+  targetReleaseAt?: string | null;
+  scopeJson?: string;
+  metricsJson?: string;
+};
+
+export type ProjectTask = {
+  id: string;
+  projectId: string;
+  title: string;
+  category: string;
+  status: string;
+  priority: string;
+  assignee: string;
+  estimateHours: number | null;
+  completionPercent: number;
+  isMvp: boolean;
+  sortOrder: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateProjectTaskInput = {
+  projectId: string;
+  title: string;
+  category?: string;
+  status?: string;
+  priority?: string;
+  assignee?: string;
+  estimateHours?: number | null;
+  completionPercent?: number;
+  isMvp?: boolean;
+  sortOrder?: number;
+  notes?: string;
+};
+
+export type UpdateProjectTaskInput = {
+  id: string;
+  title?: string;
+  category?: string;
+  status?: string;
+  priority?: string;
+  assignee?: string;
+  estimateHours?: number | null;
+  completionPercent?: number;
+  isMvp?: boolean;
+  sortOrder?: number;
+  notes?: string;
+};
+
+export type ProjectMilestone = {
+  id: string;
+  projectId: string;
+  title: string;
+  status: string;
+  targetDate: string | null;
+  completedAt: string | null;
+  summary: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateProjectMilestoneInput = {
+  projectId: string;
+  title: string;
+  status?: string;
+  targetDate?: string | null;
+  completedAt?: string | null;
+  summary?: string;
+};
+
+export type UpdateProjectMilestoneInput = {
+  id: string;
+  title?: string;
+  status?: string;
+  targetDate?: string | null;
+  completedAt?: string | null;
+  summary?: string;
+};
+
+export type ProductItem = {
+  id: string;
+  title: string;
+  productCode: string;
+  sourceProjectId: string | null;
+  productStatus: string;
+  launchStage: string;
+  version: string;
+  targetUser: string;
+  valueProposition: string;
+  distributionChannel: string;
+  currentUsers: number;
+  currentRevenue: number;
+  healthStatus: string;
+  healthScore: number | null;
+  healthSummary: string;
+  recentStatusSummary: string;
+  recentEventAt: string | null;
+  roadmapJson: string;
+  syncStatus: SyncStatus;
+  syncVersion: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateProductInput = {
+  title: string;
+  productCode?: string;
+  sourceProjectId?: string | null;
+  productStatus?: string;
+  launchStage?: string;
+  version?: string;
+  targetUser?: string;
+  valueProposition?: string;
+  distributionChannel?: string;
+  currentUsers?: number;
+  currentRevenue?: number;
+  healthStatus?: string;
+  healthScore?: number | null;
+  healthSummary?: string;
+  recentStatusSummary?: string;
+  roadmapJson?: string;
+};
+
+export type UpdateProductInput = {
+  id: string;
+  title?: string;
+  productCode?: string;
+  sourceProjectId?: string | null;
+  productStatus?: string;
+  launchStage?: string;
+  version?: string;
+  targetUser?: string;
+  valueProposition?: string;
+  distributionChannel?: string;
+  currentUsers?: number;
+  currentRevenue?: number;
+  healthStatus?: string;
+  healthScore?: number | null;
+  healthSummary?: string;
+  recentStatusSummary?: string;
+  recentEventAt?: string | null;
+  roadmapJson?: string;
+};
+
+export type RequirementItem = {
+  id: string;
+  title: string;
+  sourceType: string;
+  sourceRefId: string | null;
+  productId: string;
+  projectId: string | null;
+  priority: string;
+  requirementStatus: string;
+  mvpRelated: boolean;
+  versionTarget: string;
+  summary: string;
+  acceptanceCriteriaJson: string;
+  evidenceJson: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateRequirementInput = {
+  title: string;
+  sourceType?: string;
+  sourceRefId?: string | null;
+  productId: string;
+  projectId?: string | null;
+  priority?: string;
+  requirementStatus?: string;
+  mvpRelated?: boolean;
+  versionTarget?: string;
+  summary?: string;
+  acceptanceCriteriaJson?: string;
+  evidenceJson?: string;
+};
+
+export type UpdateRequirementInput = {
+  id: string;
+  title?: string;
+  sourceType?: string;
+  sourceRefId?: string | null;
+  productId?: string;
+  projectId?: string | null;
+  priority?: string;
+  requirementStatus?: string;
+  mvpRelated?: boolean;
+  versionTarget?: string;
+  summary?: string;
+  acceptanceCriteriaJson?: string;
+  evidenceJson?: string;
+};
+
+export type ProductHealthSnapshot = {
+  id: string;
+  productId: string;
+  snapshotDate: string;
+  stageHealth: number;
+  mvpHealth: number;
+  deliveryHealth: number;
+  feedbackHealth: number;
+  growthHealth: number;
+  businessHealth: number;
+  overallHealthScore: number;
+  summary: string;
+  risksJson: string;
+  signalsJson: string;
+  createdAt: string;
+};
+
+export type CreateProductHealthSnapshotInput = {
+  productId: string;
+  snapshotDate?: string;
+  stageHealth?: number;
+  mvpHealth?: number;
+  deliveryHealth?: number;
+  feedbackHealth?: number;
+  growthHealth?: number;
+  businessHealth?: number;
+  overallHealthScore?: number;
+  summary?: string;
+  risksJson?: string;
+  signalsJson?: string;
+};
+
+export type JourneyLink = {
+  id: string;
+  fromType: string;
+  fromId: string;
+  toType: string;
+  toId: string;
+  relationType: string;
+  createdAt: string;
+};
+
+export type CreateJourneyLinkInput = {
+  fromType: string;
+  fromId: string;
+  toType: string;
+  toId: string;
+  relationType?: string;
+};
+
+export type JourneyEvent = {
+  id: string;
+  entityType: string;
+  entityId: string;
+  productId: string | null;
+  eventType: string;
+  eventTitle: string;
+  eventSummary: string;
+  fromStatus: string | null;
+  toStatus: string | null;
+  metadataJson: string;
+  createdAt: string;
+};
+
+export type CreateJourneyEventInput = {
+  entityType: string;
+  entityId: string;
+  productId?: string | null;
+  eventType: string;
+  eventTitle: string;
+  eventSummary?: string;
+  fromStatus?: string | null;
+  toStatus?: string | null;
+  metadataJson?: string;
 };

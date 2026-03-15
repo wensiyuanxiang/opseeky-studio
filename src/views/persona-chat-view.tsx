@@ -134,7 +134,9 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
             className={`persona-chat-msg persona-chat-msg--${m.role}`}
           >
             {m.role === "assistant" && (
-              <div className="persona-chat-msg-avatar">{persona.name.charAt(0)}</div>
+              <div className="persona-chat-msg-avatar persona-chat-msg-avatar--logo">
+                <img src="/opseeky-logo.svg" alt="" />
+              </div>
             )}
             <div className="persona-chat-bubble">
               <p className="persona-chat-bubble-text">{m.content}</p>
@@ -143,7 +145,9 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
         ))}
         {sending && streamed && (
           <div className="persona-chat-msg persona-chat-msg--assistant">
-            <div className="persona-chat-msg-avatar">{persona.name.charAt(0)}</div>
+            <div className="persona-chat-msg-avatar persona-chat-msg-avatar--logo">
+              <img src="/opseeky-logo.svg" alt="" />
+            </div>
             <div className="persona-chat-bubble">
               <p className="persona-chat-bubble-text">
                 {streamed}
@@ -154,7 +158,9 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
         )}
         {sending && !streamed && (
           <div className="persona-chat-msg persona-chat-msg--assistant">
-            <div className="persona-chat-msg-avatar">{persona.name.charAt(0)}</div>
+            <div className="persona-chat-msg-avatar persona-chat-msg-avatar--logo">
+              <img src="/opseeky-logo.svg" alt="" />
+            </div>
             <div className="persona-chat-bubble persona-chat-bubble--typing">
               <span className="persona-chat-dot" />
               <span className="persona-chat-dot" />

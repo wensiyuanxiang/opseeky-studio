@@ -1,21 +1,92 @@
-import { useEffect, useRef, useState, useMemo } from "react";
-import { Send, Bot, User, Sparkles, AlertCircle, RefreshCw, ArrowLeft, History, Info } from "lucide-react";
-import { useGlobalChatOptional } from "../contexts/global-chat-context";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getChatExpertByKey, getChatExperts, chatTopicPresets } from "../prompts/experts";
 import {
-  streamModelChatCompletion,
+  Activity,
+  ArrowLeft,
+  Bot,
+  Boxes,
+  ChevronDown,
+  ChevronUp,
+  History,
+  Info,
+  Lightbulb,
+  RefreshCw,
+  Send,
+  Sparkles,
+  Target,
+  User,
+  X,
+} from "lucide-react";
+import { useNavigate, useLocation } from "react-router-dom";
+
+import { RoleProfileModal, type RoleProfileModalPayload } from "../components/role-profile-modal";
+import { useGlobalChatOptional } from "../contexts/global-chat-context";
+import {
   createChatThread,
   listChatThreads,
-  updateChatThread,
-  listModelConfigs,
+  listCreativeItems,
   listIdeaItems,
+  listJourneyEvents,
+  listModelConfigs,
   listOpportunitySessions,
+  listProductHealthSnapshots,
+  listProductItems,
+  listProjectItems,
+  streamModelChatCompletion,
+  updateChatThread,
+  updateIdeaItem,
+  updateCreativeItem,
+  deleteChatThread,
+  deleteIdeaItem,
+  deleteCreativeItem,
 } from "../lib/storage-api";
-import type { ChatThread, IdeaItem, OpportunitySession } from "../types/storage";
-import { DropdownSelect } from "../components/dropdown-select";
-import { RoleProfileModal, type RoleProfileModalPayload } from "../components/role-profile-modal";
+import { chatTopicPresets, getChatExpertByKey, getChatExperts, getChatTopicByKey } from "../prompts/experts";
+import type {
+  ChatThread,
+  CreativeItem,
+  IdeaItem,
+  JourneyEvent,
+  OpportunitySession,
+  ProductHealthSnapshot,
+  ProductItem,
+  ProjectItem,
+} from "../types/storage";
 
+const CHAT_HOME_CONFIG_KEY = "opseeky_chat_home_config";
+
+type ChatHomeLinkedContext = { type: "idea"; id: string } | { type: "opportunity"; id: string } | { type: "project"; id: string } | { type: "product"; id: string };
+
+type ChatHomePersistedConfig = {
+  advisorKey: string;
+  contextType: ChatHomeLinkedContext["type"] | null;
+  contextId: string | null;
+};
+
+function loadChatHomeConfig(): ChatHomePersistedConfig {
+  try {
+    const raw = localStorage.getItem(CHAT_HOME_CONFIG_KEY);
+    if (!raw) return { advisorKey: "opc_solo_mentor", contextType: null, contextId: null };
+    const parsed = JSON.parse(raw) as Partial<ChatHomePersistedConfig>;
+    return {
+      advisorKey: typeof parsed.advisorKey === "string" ? parsed.advisorKey : "opc_solo_mentor",
+      contextType: parsed.contextType ?? null,
+      contextId: parsed.contextId ?? null,
+    };
+  } catch {
+    return { advisorKey: "opc_solo_mentor", contextType: null, contextId: null };
+  }
+}
+
+function saveChatHomeConfig(config: ChatHomePersistedConfig): void {
+  try {
+    localStorage.setItem(CHAT_HOME_CONFIG_KEY, JSON.stringify(config));
+  } catch {
+    /* ignore */
+  }
+}
+
+type ChatStudioProps = { isZh: boolean };
+type HomeMode = "chat" | "product";
 type ChatMessage = {
   id: string;
   role: "user" | "assistant";
@@ -23,351 +94,784 @@ type ChatMessage = {
   reasoningContent?: string;
 };
 
-type ChatStudioProps = { isZh: boolean };
-
 export function ChatStudioView({ isZh }: ChatStudioProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   const setPageContext = useGlobalChatOptional()?.setPageContext;
+  const listEndRef = useRef<HTMLDivElement>(null);
+
+  const [mode, setMode] = useState<HomeMode>("chat");
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [loadingThreads, setLoadingThreads] = useState(true);
-
-  // Custom contexts
   const [ideas, setIdeas] = useState<IdeaItem[]>([]);
+  const [creatives, setCreatives] = useState<CreativeItem[]>([]);
   const [opportunities, setOpportunities] = useState<OpportunitySession[]>([]);
-  const [selectedContext, setSelectedContext] = useState<string>("");
+  const [projects, setProjects] = useState<ProjectItem[]>([]);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [healthSnapshots, setHealthSnapshots] = useState<ProductHealthSnapshot[]>([]);
+  const [events, setEvents] = useState<JourneyEvent[]>([]);
 
   const [inputVal, setInputVal] = useState("");
+  const [activeTopicKey, setActiveTopicKey] = useState(chatTopicPresets[0].key);
+  const [activeExpertKey, setActiveExpertKey] = useState(() => loadChatHomeConfig().advisorKey);
+  const [linkedContext, setLinkedContext] = useState<ChatHomeLinkedContext | null>(() => {
+    const c = loadChatHomeConfig();
+    if (c.contextType && c.contextId) return { type: c.contextType, id: c.contextId } as ChatHomeLinkedContext;
+    return null;
+  });
+  const [selectedProductId, setSelectedProductId] = useState<string>("");
+  const [hasModel, setHasModel] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [streamingContent, setStreamingContent] = useState("");
-
-  // Expert selection
-  const [activeExpertKey, setActiveExpertKey] = useState("opc_solo_mentor");
-  const experts = useMemo(() => getChatExperts(), []);
-
-  const [hasModel, setHasModel] = useState(false);
+  const [streamingReasoning, setStreamingReasoning] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [expertProfilePayload, setExpertProfilePayload] = useState<RoleProfileModalPayload | null>(null);
+  const [bottomHistoryExpanded, setBottomHistoryExpanded] = useState(false);
+  const [advisorDropdownOpen, setAdvisorDropdownOpen] = useState(false);
+  const [archivePickerOpen, setArchivePickerOpen] = useState(false);
+  type PendingDelete = { type: "thread"; item: ChatThread } | { type: "idea"; item: IdeaItem } | { type: "creative"; item: CreativeItem };
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
-  const listEndRef = useRef<HTMLDivElement>(null);
-
-  const handleShowExpertProfile = (expertKey?: string) => {
-    const key = expertKey ?? activeExpertKey;
-    const ex = getChatExpertByKey(key);
-    setExpertProfilePayload({ kind: "expert", expert: ex });
-  };
+  const appliedExpertKeyRef = useRef(false);
+  const advisorDropdownRef = useRef<HTMLDivElement>(null);
+  const archivePickerRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const state = location.state as { expertKey?: string } | null;
+    if (state?.expertKey) {
+      if (!appliedExpertKeyRef.current) {
+        appliedExpertKeyRef.current = true;
+        setActiveExpertKey(state.expertKey);
+        navigate(location.pathname, { replace: true, state: {} });
+      }
+    } else {
+      appliedExpertKeyRef.current = false;
+    }
+  }, [location.pathname, location.state, navigate]);
 
   useEffect(() => {
-    listModelConfigs().then((configs) => {
-      setHasModel(configs.length > 0);
-    }).catch(() => setHasModel(false));
+    saveChatHomeConfig({
+      advisorKey: activeExpertKey,
+      contextType: linkedContext?.type ?? null,
+      contextId: linkedContext?.id ?? null,
+    });
+  }, [activeExpertKey, linkedContext]);
 
-    listChatThreads().then((rows) => {
-      setThreads(rows);
-      setLoadingThreads(false);
-    }).catch(console.error);
-
-    listIdeaItems().then(setIdeas).catch(console.error);
-    listOpportunitySessions().then(setOpportunities).catch(console.error);
+  useEffect(() => {
+    const close = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (advisorDropdownRef.current && !advisorDropdownRef.current.contains(target)) setAdvisorDropdownOpen(false);
+      if (archivePickerRef.current && !archivePickerRef.current.contains(target)) setArchivePickerOpen(false);
+    };
+    document.addEventListener("click", close);
+    return () => document.removeEventListener("click", close);
   }, []);
+
+  const linkedContextLabel = useMemo(() => {
+    if (!linkedContext) return null;
+    if (linkedContext.type === "idea") {
+      const item = ideas.find((i) => i.id === linkedContext.id);
+      return item ? { short: item.title, full: `${isZh ? "想法" : "Idea"} · ${item.title}` } : null;
+    }
+    if (linkedContext.type === "opportunity") {
+      const item = opportunities.find((i) => i.id === linkedContext.id);
+      return item ? { short: item.title, full: `${isZh ? "机会" : "Opportunity"} · ${item.title}` } : null;
+    }
+    if (linkedContext.type === "project") {
+      const item = projects.find((i) => i.id === linkedContext.id);
+      return item ? { short: item.title, full: `${isZh ? "项目" : "Project"} · ${item.title}` } : null;
+    }
+    if (linkedContext.type === "product") {
+      const item = products.find((i) => i.id === linkedContext.id);
+      return item ? { short: item.title, full: `${isZh ? "产品" : "Product"} · ${item.title}` } : null;
+    }
+    return null;
+  }, [linkedContext, ideas, opportunities, projects, products, isZh]);
+
+  const experts = useMemo(() => getChatExperts(), []);
+  const activeExpert = useMemo(() => getChatExpertByKey(activeExpertKey), [activeExpertKey]);
+  const activeTopic = getChatTopicByKey(activeTopicKey);
+
+  const linkedContextSummary = useMemo(() => {
+    if (!linkedContext) return "";
+    if (linkedContext.type === "idea") {
+      const item = ideas.find((i) => i.id === linkedContext.id);
+      return item ? `[想法] ${item.title}\n${item.rawDescription || ""}`.trim() : "";
+    }
+    if (linkedContext.type === "opportunity") {
+      const item = opportunities.find((i) => i.id === linkedContext.id);
+      return item ? `[机会] ${item.title}\n${item.phase} · Step ${item.currentStep}`.trim() : "";
+    }
+    if (linkedContext.type === "project") {
+      const item = projects.find((i) => i.id === linkedContext.id);
+      return item ? `[项目] ${item.title}\n${item.summary || ""}`.trim() : "";
+    }
+    if (linkedContext.type === "product") {
+      const item = products.find((i) => i.id === linkedContext.id);
+      return item ? `[产品] ${item.title}\n${item.valueProposition || ""}\n目标用户: ${item.targetUser || ""}`.trim() : "";
+    }
+    return "";
+  }, [linkedContext, ideas, opportunities, projects, products]);
+
+  useEffect(() => {
+    void Promise.all([
+      listModelConfigs(),
+      listChatThreads(),
+      listIdeaItems(),
+      listCreativeItems(),
+      listOpportunitySessions(),
+      listProjectItems(),
+      listProductItems(),
+      listProductHealthSnapshots(undefined),
+      listJourneyEvents(undefined, undefined, undefined),
+    ]).then(([configs, threadRows, ideaRows, creativeRows, opportunityRows, projectRows, productRows, healthRows, eventRows]) => {
+      setHasModel(configs.length > 0);
+      setThreads(threadRows);
+      setIdeas(ideaRows);
+      setCreatives(creativeRows);
+      setOpportunities(opportunityRows);
+      setProjects(projectRows);
+      setProducts(productRows);
+      setHealthSnapshots(healthRows);
+      setEvents(eventRows);
+      if (!selectedProductId && productRows[0]) setSelectedProductId(productRows[0].id);
+    }).catch((err) => {
+      console.error(err);
+      setHasModel(false);
+    });
+  }, [selectedProductId]);
 
   useEffect(() => {
     setPageContext?.({
-      topic: "general",
-      topicLabelZh: "对话首页",
-      topicLabelEn: "Chat",
-      summary: isZh ? "用户在与专家对话，可讨论想法、机会、产品与市场等。" : "User is chatting with experts about ideas, opportunities, product, market.",
+      topic: mode === "chat" ? "general" : "product_view",
+      topicLabelZh: mode === "chat" ? "首页" : "产品视角",
+      topicLabelEn: mode === "chat" ? "Chat" : "Product View",
+      summary: mode === "chat"
+        ? (isZh ? "用户在首页与专家沟通，沉淀想法、机会、MVP 和产品方向。" : "User is chatting with experts about ideas, opportunities, MVPs, and products.")
+        : (isZh ? "用户正在查看产品大盘，关注生命周期、健康度和近期记录。" : "User is reviewing product dashboard, lifecycle, health, and recent logs."),
       personas: [],
     });
-  }, [setPageContext, isZh]);
+  }, [isZh, mode, setPageContext]);
 
   useEffect(() => {
     if (!activeThreadId) {
       setMessages([]);
       return;
     }
-    const thread = threads.find(t => t.id === activeThreadId);
-    if (thread && thread.messagesJson) {
-      try {
-        setMessages(JSON.parse(thread.messagesJson));
-      } catch (e) {
-        setMessages([]);
-      }
-    } else {
+    const activeThread = threads.find((item) => item.id === activeThreadId);
+    if (!activeThread?.messagesJson) {
+      setMessages([]);
+      return;
+    }
+    try {
+      setMessages(JSON.parse(activeThread.messagesJson));
+    } catch {
       setMessages([]);
     }
   }, [activeThreadId, threads]);
 
   useEffect(() => {
-    if (messages.length > 0 || streamingContent) {
+    if (messages.length || streamingContent || streamingReasoning) {
       listEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, streamingContent]);
+  }, [messages, streamingContent, streamingReasoning]);
+
+  const selectedProduct = products.find((item) => item.id === selectedProductId) ?? products[0] ?? null;
+  const selectedProject = projects.find((item) => item.id === selectedProduct?.sourceProjectId) ?? null;
+  const selectedOpportunity = opportunities.find((item) => item.id === selectedProject?.sourceOpportunityId) ?? null;
+  const selectedIdea = ideas.find((item) => item.id === selectedOpportunity?.sourceIdeaId) ?? null;
+  const selectedHealth = healthSnapshots.find((item) => item.productId === selectedProduct?.id) ?? null;
+  const selectedEvents = events.filter((item) => item.productId === selectedProduct?.id).slice(0, 6);
+
+  const productDashboard = useMemo(() => {
+    if (!selectedProduct) return null;
+    const requirementCount = selectedEvents.filter((item) => item.eventType.includes("requirement")).length;
+    return {
+      users: selectedProduct.currentUsers,
+      revenue: selectedProduct.currentRevenue,
+      requirementCount,
+      currentStage: selectedProduct.launchStage,
+      projectTitle: selectedProject?.title ?? (isZh ? "未关联项目" : "No linked project"),
+      healthScore: selectedHealth?.overallHealthScore ?? selectedProduct.healthScore ?? 0,
+    };
+  }, [isZh, selectedEvents, selectedHealth, selectedProduct, selectedProject]);
+
+  const handleShowExpertProfile = (expertKey?: string) => {
+    setExpertProfilePayload({ kind: "expert", expert: getChatExpertByKey(expertKey ?? activeExpertKey) });
+  };
 
   const handleSend = async (forcedText?: string) => {
-    const text = (forcedText || inputVal).trim();
+    const text = (forcedText ?? inputVal).trim();
     if (!text || isSending || !hasModel) return;
-
-    setIsSending(true);
     setErrorMsg(null);
+    setIsSending(true);
     setInputVal("");
 
     let threadId = activeThreadId;
     let currentMessages: ChatMessage[] = [];
+
+    const userMsg: ChatMessage = { id: `${Date.now()}-user`, role: "user", content: text };
+    const assistantPlaceholder: ChatMessage = { id: `${Date.now()}-assistant`, role: "assistant", content: "" };
+
     try {
       if (!threadId) {
+        const titleText = `${isZh ? activeExpert.titleZh : activeExpert.titleEn} · ${text.slice(0, 18)}${text.length > 18 ? "..." : ""}`;
+        const initialMessages = [userMsg, assistantPlaceholder];
         const fresh = await createChatThread({
-          title: text.substring(0, 20) + (text.length > 20 ? "..." : ""),
-          themeKey: selectedContext || "general",
+          title: titleText,
+          themeKey: activeTopicKey,
           expertKey: activeExpertKey,
-          messagesJson: "[]"
+          messagesJson: JSON.stringify(initialMessages),
+          lastMessagePreview: text.slice(0, 60),
         });
+        threadId = fresh.id;
+        currentMessages = initialMessages;
         setThreads((curr) => [fresh, ...curr]);
         setActiveThreadId(fresh.id);
-        threadId = fresh.id;
+        setMessages(initialMessages);
       } else {
-        const activeThreadLocal = threads.find(t => t.id === threadId) || { messagesJson: "[]" };
-        try {
-          currentMessages = JSON.parse(activeThreadLocal.messagesJson) || [];
-        } catch (e) { currentMessages = []; }
+        const currentThread = threads.find((item) => item.id === threadId);
+        currentMessages = currentThread?.messagesJson ? JSON.parse(currentThread.messagesJson) as ChatMessage[] : [];
+        currentMessages = [...currentMessages, userMsg, assistantPlaceholder];
+        setMessages(currentMessages);
       }
-
-      const userMsg: ChatMessage = { id: Date.now().toString(), role: "user", content: text };
-      currentMessages = [...currentMessages, userMsg];
-      const assistantId = Date.now().toString() + "_ai";
-      const aiMsgPlaceholder: ChatMessage = { id: assistantId, role: "assistant", content: "" };
-      currentMessages = [...currentMessages, aiMsgPlaceholder];
-
-      setMessages(currentMessages);
       setStreamingContent("");
-      await updateChatThread({
-        id: threadId,
-        messagesJson: JSON.stringify(currentMessages.slice(0, -1)),
-        title: threads.find(t => t.id === threadId)?.title || text.substring(0, 20)
-      });
-      setThreads(curr => curr.map(t => t.id === threadId ? { ...t, messagesJson: JSON.stringify(currentMessages.slice(0, -1)) } : t));
+      setStreamingReasoning("");
 
-      let activeExpert = getChatExpertByKey(activeExpertKey);
-      let systemPrompt = isZh ? activeExpert.systemZh : activeExpert.systemEn;
-
-      if (selectedContext && currentMessages.length <= 2) {
-        if (selectedContext.startsWith("idea_")) {
-          const ideaId = selectedContext.replace("idea_", "");
-          const idea = ideas.find(i => i.id === ideaId);
-          if (idea) {
-            systemPrompt += `\n\n[USER CONTEXT: Idea]\nTitle: ${idea.title}\nDescription: ${idea.rawDescription}`;
-          }
-        } else if (selectedContext.startsWith("opp_")) {
-          const oppId = selectedContext.replace("opp_", "");
-          const opp = opportunities.find(o => o.id === oppId);
-          if (opp) {
-            systemPrompt += `\n\n[USER CONTEXT: Opportunity]\nTitle: ${opp.title}\nUser: ${opp.rawTargetUser}\nProblem: ${opp.rawProblem}\nPhase: ${opp.phase}`;
-          }
-        }
-      }
-
+      const contextBlock = linkedContextSummary
+        ? `\n\n${isZh ? "用户已关联的上下文（请结合此摘要进行提问与归纳）：" : "User-attached context (use for questions and synthesis):"}\n${linkedContextSummary}`
+        : "";
+      const sceneDesc = isZh ? activeTopic.summaryZh : activeTopic.summaryEn;
+      const systemPrompt = `${isZh ? activeExpert.systemZh : activeExpert.systemEn}\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${sceneDesc}${contextBlock}`;
       const streamId = `chat-studio-${threadId}-${Date.now()}`;
-      const unlisten = await listen<{ streamId: string; event: string; delta?: string; content?: string }>(
+
+      const unlisten = await listen<{ streamId: string; event: string; delta?: string; reasoning?: string; content?: string; error?: string }>(
         "model-chat-stream",
         (event) => {
           if (event.payload.streamId !== streamId) return;
-          if (event.payload.event === "error") return;
-          setStreamingContent((prev) => {
-            if (event.payload.event === "done" && event.payload.content != null) return event.payload.content;
-            if (event.payload.delta) return prev + event.payload.delta;
-            return prev;
-          });
-        }
+          if (event.payload.event === "error") {
+            setErrorMsg(event.payload.error ?? "Stream error");
+            return;
+          }
+          if (event.payload.reasoning) {
+            setStreamingReasoning((prev) => prev + event.payload.reasoning);
+          }
+          if (event.payload.delta) {
+            setStreamingContent((prev) => prev + event.payload.delta);
+          }
+          if (event.payload.event === "done" && event.payload.content) {
+            setStreamingContent(event.payload.content);
+          }
+        },
       );
 
       const responseText = await streamModelChatCompletion(streamId, {
         system: systemPrompt,
         user: text,
-        maxTokens: 2048,
-        temperature: 0.6,
+        maxTokens: 4096,
+        temperature: 0.55,
       });
       unlisten();
 
-      const finalContent = (responseText || "").trim();
-      setStreamingContent("");
-      currentMessages = currentMessages.slice(0, -1).concat([{ ...aiMsgPlaceholder, content: finalContent }]);
-      setMessages(currentMessages);
+      const finalAssistant: ChatMessage = {
+        ...assistantPlaceholder,
+        content: responseText || "",
+        reasoningContent: streamingReasoning || undefined,
+      };
+      const nextMessages = [...currentMessages.slice(0, -1), finalAssistant];
+      setMessages(nextMessages);
 
-      await updateChatThread({
+      const updated = await updateChatThread({
         id: threadId,
-        messagesJson: JSON.stringify(currentMessages)
+        messagesJson: JSON.stringify(nextMessages),
+        title: threads.find((item) => item.id === threadId)?.title,
+        lastMessagePreview: text.slice(0, 60),
+        expertKey: activeExpertKey,
+        themeKey: activeTopicKey,
       });
-      setThreads(curr => curr.map(t => t.id === threadId ? { ...t, messagesJson: JSON.stringify(currentMessages) } : t));
-
-    } catch (err: unknown) {
-      console.error(err);
+      setThreads((curr) => {
+        const remaining = curr.filter((item) => item.id !== updated.id);
+        return [updated, ...remaining];
+      });
       setStreamingContent("");
-      setErrorMsg(err instanceof Error ? err.message : "Failed to send message");
-      setMessages((prev) => (prev.length > 0 && prev[prev.length - 1].role === "assistant" && prev[prev.length - 1].content === "" ? prev.slice(0, -1) : prev));
-      setInputVal(text);
+      setStreamingReasoning("");
+    } catch (err) {
+      console.error(err);
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+      setStreamingContent("");
+      setStreamingReasoning("");
     } finally {
       setIsSending(false);
     }
   };
 
+  const suggestionButtons = chatTopicPresets.slice(0, 4);
+  const recentThreads = threads.slice(0, 6);
+  const recentIdeas = ideas.slice(0, 5);
+  const recentCreatives = creatives.slice(0, 5);
+
+  const confirmMsg = (action: string) => (isZh ? `确定${action}？` : `Confirm ${action}?`);
+  const handleRenameThread = async (thread: ChatThread) => {
+    const newTitle = window.prompt(isZh ? "重命名对话" : "Rename chat", thread.title);
+    if (newTitle == null || newTitle.trim() === "" || newTitle === thread.title) return;
+    if (!window.confirm(confirmMsg("重命名"))) return;
+    try {
+      const updated = await updateChatThread({ id: thread.id, title: newTitle.trim() });
+      setThreads((c) => c.map((t) => (t.id === updated.id ? updated : t)));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+  const handleDeleteThread = (thread: ChatThread) => {
+    setErrorMsg(null);
+    setPendingDelete({ type: "thread", item: thread });
+  };
+  const doDeleteThread = async () => {
+    if (!pendingDelete || pendingDelete.type !== "thread") return;
+    const thread = pendingDelete.item;
+    try {
+      await deleteChatThread(thread.id);
+      setThreads((c) => c.filter((t) => t.id !== thread.id));
+      if (activeThreadId === thread.id) setActiveThreadId(null);
+      setPendingDelete(null);
+    } catch (e) {
+      console.error(e);
+      setErrorMsg(isZh ? `删除失败：${e instanceof Error ? e.message : String(e)}` : `Delete failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const handleRenameIdea = async (item: IdeaItem) => {
+    const newTitle = window.prompt(isZh ? "重命名想法" : "Rename idea", item.title);
+    if (newTitle == null || newTitle.trim() === "" || newTitle === item.title) return;
+    if (!window.confirm(confirmMsg("重命名"))) return;
+    try {
+      await updateIdeaItem({ id: item.id, title: newTitle.trim() });
+      setIdeas((c) => c.map((i) => (i.id === item.id ? { ...i, title: newTitle.trim() } : i)));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+  const handleDeleteIdea = (item: IdeaItem) => {
+    setErrorMsg(null);
+    setPendingDelete({ type: "idea", item });
+  };
+  const doDeleteIdea = async () => {
+    if (!pendingDelete || pendingDelete.type !== "idea") return;
+    const item = pendingDelete.item;
+    try {
+      await deleteIdeaItem(item.id);
+      setIdeas((c) => c.filter((i) => i.id !== item.id));
+      setPendingDelete(null);
+    } catch (e) {
+      console.error(e);
+      setErrorMsg(isZh ? `删除失败：${e instanceof Error ? e.message : String(e)}` : `Delete failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const handleRenameCreative = async (item: CreativeItem) => {
+    const newTitle = window.prompt(isZh ? "重命名创意" : "Rename creative", item.title);
+    if (newTitle == null || newTitle.trim() === "" || newTitle === item.title) return;
+    if (!window.confirm(confirmMsg("重命名"))) return;
+    try {
+      await updateCreativeItem({ id: item.id, title: newTitle.trim() });
+      setCreatives((c) => c.map((i) => (i.id === item.id ? { ...i, title: newTitle.trim() } : i)));
+    } catch (e) {
+      console.error(e);
+    }
+  };
+  const handleDeleteCreative = (item: CreativeItem) => {
+    setErrorMsg(null);
+    setPendingDelete({ type: "creative", item });
+  };
+  const doDeleteCreative = async () => {
+    if (!pendingDelete || pendingDelete.type !== "creative") return;
+    const item = pendingDelete.item;
+    try {
+      await deleteCreativeItem(item.id);
+      setCreatives((c) => c.filter((i) => i.id !== item.id));
+      setPendingDelete(null);
+    } catch (e) {
+      console.error(e);
+      setErrorMsg(isZh ? `删除失败：${e instanceof Error ? e.message : String(e)}` : `Delete failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  const confirmDeleteModalTitle = useMemo(() => {
+    if (!pendingDelete) return "";
+    const name = pendingDelete.type === "thread" ? pendingDelete.item.title : pendingDelete.item.title;
+    const short = name.length > 20 ? `${name.slice(0, 18)}…` : name;
+    if (pendingDelete.type === "thread") return isZh ? `删除对话「${short}」？` : `Delete chat "${short}"?`;
+    if (pendingDelete.type === "idea") return isZh ? `删除想法「${short}」？` : `Delete idea "${short}"?`;
+    return isZh ? `删除创意「${short}」？` : `Delete creative "${short}"?`;
+  }, [pendingDelete, isZh]);
+  const handleConfirmDelete = () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.type === "thread") void doDeleteThread();
+    else if (pendingDelete.type === "idea") void doDeleteIdea();
+    else void doDeleteCreative();
+  };
+
   return (
     <div className="immersive-workspace">
-      {!hasModel && (
-        <div className="process-card" style={{ borderColor: "var(--warning)", background: "var(--warning-bg)", marginBottom: 16 }}>
-          <header><h3 style={{ color: "#b45309" }}><AlertCircle size={16} /> {isZh ? "请先配置模型" : "Model Required"}</h3></header>
-          <p style={{ color: "#b45309" }}>{isZh ? "左侧导航栏前往「设置」，配置 API Key 后再开始对话。" : "Go to Settings and configure an API key first."}</p>
-        </div>
-      )}
-
-      {errorMsg && (
-        <div className="error-text" style={{ marginBottom: 16 }}>
-          <AlertCircle size={14} /> {errorMsg}
-        </div>
-      )}
-
-      {/* LANDING PAGE */}
-      {!activeThreadId && (
-        <div className="landing-container">
-          <header className="landing-header">
-            <div className="landing-pills">
-              <div className="pill-select-wrap">
-                <Bot size={14} />
-                <DropdownSelect
-                  value={activeExpertKey}
-                  onChange={setActiveExpertKey}
-                  options={experts.map(ex => ({ value: ex.key, label: isZh ? ex.titleZh : ex.titleEn }))}
-                />
-                <button
-                  type="button"
-                  className="chat-studio-expert-info"
-                  onClick={handleShowExpertProfile}
-                  title={isZh ? "查看专家设定" : "View expert profile"}
-                  aria-label={isZh ? "查看专家设定" : "View expert profile"}
-                >
-                  <Info size={16} />
-                </button>
-              </div>
-              <div className="pill-select-wrap" style={{ borderLeft: "1px solid var(--line)", paddingLeft: 12 }}>
-                <Sparkles size={14} />
-                <DropdownSelect
-                  value={selectedContext}
-                  onChange={setSelectedContext}
-                  options={[{ value: "", label: isZh ? "无上下文 (随意聊)" : "No Context" }]}
-                  groups={[
-                    ...(ideas.length > 0 ? [{ label: isZh ? "相关想法" : "Ideas", options: ideas.map(i => ({ value: `idea_${i.id}`, label: i.title })) }] : []),
-                    ...(opportunities.length > 0 ? [{ label: isZh ? "相关机会档案" : "Opportunities", options: opportunities.map(o => ({ value: `opp_${o.id}`, label: o.title })) }] : [])
-                  ]}
-                />
-              </div>
-            </div>
-          </header>
-
-          <div className="landing-hero">
-            <div className="brand-logo">
-              <img src="/opseeky-logo.svg" alt="OpSeeky" />
-              <h1>OpSeeky <span style={{ fontWeight: 300, color: "var(--accent)" }}>AI</span></h1>
-            </div>
-            <p className="hero-subtext">{isZh ? "用聊天梳理思路，让灵感自然发生" : "Refine ideas and build products through chat"}</p>
-
-            <div className="preset-topics">
-              {chatTopicPresets.map(topic => (
-                <button
-                  key={topic.key}
-                  className="topic-pill"
-                  onClick={() => handleSend(isZh ? topic.placeholderZh : topic.placeholderEn)}
-                  disabled={!hasModel || isSending}
-                >
-                  {isZh ? topic.titleZh : topic.titleEn}
-                </button>
-              ))}
-            </div>
-
-            <div className="hero-composer">
-              <textarea
-                placeholder={isZh ? "输入想法或困惑开始探索...支持粘贴多行......" : "Type your idea, blocker, or paste some context..."}
-                value={inputVal}
-                onChange={(e) => setInputVal(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
-                  }
-                }}
-                disabled={!hasModel || isSending}
-              />
-              <div className="hero-composer-footer">
-                <span style={{ opacity: 0.6 }}>{isZh ? "Enter 发送，Shift+Enter 换行" : "Enter to send, Shift+Enter for newline"}</span>
-                <button className="btn btn-primary" onClick={() => handleSend()} disabled={!inputVal.trim() || !hasModel || isSending}>
-                  {isSending ? <RefreshCw size={14} className="spin" /> : <Send size={14} />}
-                </button>
-              </div>
-            </div>
+      {!activeThreadId ? (
+        <div className="workspace-stack workspace-stack--chat-home">
+          <div className="detail-tab-strip">
+            <button className={`detail-tab ${mode === "chat" ? "is-active" : ""}`} onClick={() => setMode("chat")}>
+              {isZh ? "对话" : "Chat"}
+            </button>
+            <button className={`detail-tab ${mode === "product" ? "is-active" : ""}`} onClick={() => setMode("product")}>
+              {isZh ? "产品视角" : "Product View"}
+            </button>
           </div>
 
-          <div className="landing-history">
-            <h3><History size={16} /> {isZh ? "最近聊天" : "Recent Chats"}</h3>
-            {loadingThreads ? <div className="empty-list"><RefreshCw className="spin" size={16} /></div> : null}
-            {!loadingThreads && threads.length === 0 ? <div className="empty-list">{isZh ? "暂无历史对话" : "No recent chats."}</div> : null}
+          {!hasModel ? (
+            <div className="panel preview-banner">
+              <div>
+                <strong>{isZh ? "请先配置模型" : "Model required"}</strong>
+                <p>{isZh ? "前往设置填写模型地址和 Key 后，即可开始对话与分析。" : "Configure a model endpoint and key in Settings before chatting."}</p>
+              </div>
+            </div>
+          ) : null}
 
-            <div className="card-grid">
-              {threads.slice(0, 6).map(t => (
-                <div key={t.id} className="card" onClick={() => setActiveThreadId(t.id)}>
-                  <div className="card-head">
-                    <h3>{t.title || "Untitled"}</h3>
+          {mode === "chat" ? (
+            <>
+              <div className="chat-home-main chat-home-main--centered">
+                <div className="chat-home-hero chat-home-hero--centered">
+                  <div className="chat-home-logo-wrap">
+                    <img src="/opseeky-logo.svg" alt="OpSeeky" />
                   </div>
-                  <div className="card-foot">
-                    <span>{new Date(t.updatedAt).toLocaleDateString()}</span>
-                    <span className="tag tag-gray"><Bot size={12} /> {getChatExpertByKey(t.expertKey).titleZh}</span>
+                  <div className="chat-home-brand-text">
+                    <h2>OpSeeky</h2>
+                    <p className="chat-home-slogan">{isZh ? "创业陪伴型 Agent 桌面，从想法到机会到产品持续推进。" : "A venture companion desktop for moving from idea to opportunity to product."}</p>
+                    <p className="chat-home-tagline">{isZh ? "用聊天梳理思路，用顾问共创成文" : "Use chat to clarify ideas, use advisors to co-create."}</p>
+                  </div>
+                  <button type="button" className="icon-btn chat-home-hero-info" onClick={() => handleShowExpertProfile()} title={isZh ? "查看当前顾问设定" : "Current advisor"}>
+                    <Info size={16} />
+                  </button>
+                </div>
+
+                <div className="scenario-strip scenario-strip--centered scenario-strip--rect">
+                  {suggestionButtons.map((item) => (
+                    <button
+                      key={item.key}
+                      className={`scenario-chip ${activeTopicKey === item.key ? "is-active" : ""}`}
+                      onClick={() => setActiveTopicKey(item.key)}
+                    >
+                      {isZh ? item.titleZh : item.titleEn}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="chat-home-input-bar">
+                  <textarea
+                    className="chat-home-input-field"
+                    placeholder={isZh ? activeTopic.placeholderZh : activeTopic.placeholderEn}
+                    value={inputVal}
+                    onChange={(e) => setInputVal(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        void handleSend();
+                      }
+                    }}
+                    rows={5}
+                  />
+                  <div className="chat-home-input-footer">
+                    <div className="chat-home-advisor-pill-wrap" ref={advisorDropdownRef}>
+                      <button
+                        type="button"
+                        className="chat-home-advisor-pill"
+                        onClick={(e) => { e.stopPropagation(); setAdvisorDropdownOpen((o) => !o); setArchivePickerOpen(false); }}
+                        aria-expanded={advisorDropdownOpen}
+                      >
+                        <span>{isZh ? activeExpert.titleZh : activeExpert.titleEn}</span>
+                        <ChevronDown size={14} className={advisorDropdownOpen ? "chevron-open" : ""} />
+                      </button>
+                      {advisorDropdownOpen && (
+                        <div className="chat-home-advisor-dropdown">
+                          {experts.map((ex) => (
+                            <button
+                              key={ex.key}
+                              type="button"
+                              className={`chat-home-advisor-option ${ex.key === activeExpertKey ? "is-active" : ""}`}
+                              onClick={() => { setActiveExpertKey(ex.key); setAdvisorDropdownOpen(false); }}
+                            >
+                              {isZh ? ex.titleZh : ex.titleEn}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div className="chat-home-archive-wrap" ref={archivePickerRef}>
+                      {linkedContextLabel ? (
+                        <span className="chat-home-linked-pill">
+                          <span title={linkedContextLabel.full}>{linkedContextLabel.full}</span>
+                          <button type="button" className="chat-home-linked-clear" onClick={() => setLinkedContext(null)} aria-label={isZh ? "取消关联" : "Unlink"}>
+                            <X size={12} />
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="chat-home-archive-link"
+                          onClick={(e) => { e.stopPropagation(); setArchivePickerOpen((o) => !o); setAdvisorDropdownOpen(false); }}
+                        >
+                          {isZh ? "选择档案" : "Select archive"}
+                          <ChevronDown size={14} className={archivePickerOpen ? "chevron-open" : ""} />
+                        </button>
+                      )}
+                      {archivePickerOpen && (
+                        <div className="chat-home-archive-picker">
+                          <div className="chat-home-archive-group">
+                            <span className="chat-home-archive-group-title">{isZh ? "想法" : "Ideas"}</span>
+                            {ideas.length === 0 ? <span className="chat-home-archive-empty">{isZh ? "暂无" : "None"}</span> : ideas.map((i) => (
+                              <button key={i.id} type="button" className="chat-home-archive-item" onClick={() => { setLinkedContext({ type: "idea", id: i.id }); setArchivePickerOpen(false); }}>{i.title}</button>
+                            ))}
+                          </div>
+                          <div className="chat-home-archive-group">
+                            <span className="chat-home-archive-group-title">{isZh ? "机会" : "Opportunities"}</span>
+                            {opportunities.length === 0 ? <span className="chat-home-archive-empty">{isZh ? "暂无" : "None"}</span> : opportunities.map((o) => (
+                              <button key={o.id} type="button" className="chat-home-archive-item" onClick={() => { setLinkedContext({ type: "opportunity", id: o.id }); setArchivePickerOpen(false); }}>{o.title}</button>
+                            ))}
+                          </div>
+                          <div className="chat-home-archive-group">
+                            <span className="chat-home-archive-group-title">{isZh ? "项目" : "Projects"}</span>
+                            {projects.length === 0 ? <span className="chat-home-archive-empty">{isZh ? "暂无" : "None"}</span> : projects.map((p) => (
+                              <button key={p.id} type="button" className="chat-home-archive-item" onClick={() => { setLinkedContext({ type: "project", id: p.id }); setArchivePickerOpen(false); }}>{p.title}</button>
+                            ))}
+                          </div>
+                          <div className="chat-home-archive-group">
+                            <span className="chat-home-archive-group-title">{isZh ? "产品" : "Products"}</span>
+                            {products.length === 0 ? <span className="chat-home-archive-empty">{isZh ? "暂无" : "None"}</span> : products.map((p) => (
+                              <button key={p.id} type="button" className="chat-home-archive-item" onClick={() => { setLinkedContext({ type: "product", id: p.id }); setArchivePickerOpen(false); }}>{p.title}</button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="chat-home-send-btn"
+                      onClick={() => void handleSend()}
+                      disabled={!inputVal.trim() || !hasModel || isSending}
+                      title={isZh ? "发送" : "Send"}
+                    >
+                      {isSending ? <RefreshCw size={20} className="spin" /> : <Send size={20} />}
+                    </button>
                   </div>
                 </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
-      {/* ACTIVE CHAT */}
-      {activeThreadId && (
+                <p className="chat-home-scroll-hint">
+                  {isZh ? "下滑查看最近聊天、想法与创意" : "Scroll down for recent chats, ideas & creatives"}
+                </p>
+
+                <div className={`chat-home-bottom-slider ${bottomHistoryExpanded ? "is-expanded" : ""}`}>
+                  <button
+                    type="button"
+                    className="chat-home-bottom-toggle"
+                    onClick={() => setBottomHistoryExpanded((e) => !e)}
+                    aria-expanded={bottomHistoryExpanded}
+                  >
+                    <History size={14} />
+                    {isZh ? "最近聊天 · 想法 · 创意" : "Recent chats · Ideas · Creatives"}
+                    {bottomHistoryExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                  </button>
+                  <div className="chat-home-bottom-trays">
+                    <div className="chat-home-tray">
+                      <h4>{isZh ? "最近聊天" : "Recent Chats"}</h4>
+                      <ul className="chat-home-tray-list">
+                        {recentThreads.map((thread) => (
+                          <li key={thread.id} className="chat-home-tray-item">
+                            <button type="button" className="tray-item-title" onClick={() => setActiveThreadId(thread.id)}>{thread.title}</button>
+                            <div className="tray-item-actions">
+                              <button type="button" className="icon-btn btn-sm" onClick={(e) => { e.stopPropagation(); handleRenameThread(thread); }} title={isZh ? "重命名" : "Rename"}>重命名</button>
+                              <button type="button" className="icon-btn btn-sm danger" onClick={(e) => { e.stopPropagation(); handleDeleteThread(thread); }} title={isZh ? "删除" : "Delete"}>删除</button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="chat-home-tray">
+                      <h4>{isZh ? "想法" : "Ideas"}</h4>
+                      <ul className="chat-home-tray-list">
+                        {recentIdeas.map((item) => (
+                          <li key={item.id} className="chat-home-tray-item">
+                            <button type="button" className="tray-item-title" onClick={() => navigate("/ideas")}>{item.title}</button>
+                            <div className="tray-item-actions">
+                              <button type="button" className="icon-btn btn-sm" onClick={(e) => { e.stopPropagation(); handleRenameIdea(item); }}>{isZh ? "重命名" : "Rename"}</button>
+                              <button type="button" className="icon-btn btn-sm danger" onClick={(e) => { e.stopPropagation(); handleDeleteIdea(item); }}>{isZh ? "删除" : "Delete"}</button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="chat-home-tray">
+                      <h4>{isZh ? "创意" : "Creatives"}</h4>
+                      <ul className="chat-home-tray-list">
+                        {recentCreatives.map((item) => (
+                          <li key={item.id} className="chat-home-tray-item">
+                            <button type="button" className="tray-item-title">{item.title}</button>
+                            <div className="tray-item-actions">
+                              <button type="button" className="icon-btn btn-sm" onClick={(e) => { e.stopPropagation(); handleRenameCreative(item); }}>{isZh ? "重命名" : "Rename"}</button>
+                              <button type="button" className="icon-btn btn-sm danger" onClick={(e) => { e.stopPropagation(); handleDeleteCreative(item); }}>{isZh ? "删除" : "Delete"}</button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="panel">
+                <div className="panel-header">
+                  <h2>{isZh ? "产品聚焦视角" : "Product Focus View"}</h2>
+                  <p>{isZh ? "从产品切面查看当前阶段、来源链路、健康度与近期记录。" : "Review the current stage, origin chain, health, and recent logs from the product slice."}</p>
+                </div>
+                <div className="scenario-strip">
+                  {products.length ? products.map((item) => (
+                    <button
+                      key={item.id}
+                      className={`scenario-chip ${selectedProduct?.id === item.id ? "is-active" : ""}`}
+                      onClick={() => setSelectedProductId(item.id)}
+                    >
+                      {item.title}
+                    </button>
+                  )) : (
+                    <div className="empty-list" style={{ width: "100%" }}>{isZh ? "还没有产品。先从项目或产品页面创建一个预览产品。" : "No products yet. Create one from Projects or Products first."}</div>
+                  )}
+                </div>
+              </div>
+
+              {selectedProduct && productDashboard ? (
+                <>
+                  <div className="metric-grid">
+                    <div className="metric-tile">
+                      <span>{isZh ? "当前阶段" : "Current Stage"}</span>
+                      <strong>{productDashboard.currentStage}</strong>
+                    </div>
+                    <div className="metric-tile">
+                      <span>{isZh ? "当前用户数" : "Users"}</span>
+                      <strong>{productDashboard.users}</strong>
+                    </div>
+                    <div className="metric-tile">
+                      <span>{isZh ? "当前收益" : "Revenue"}</span>
+                      <strong>{productDashboard.revenue}</strong>
+                    </div>
+                    <div className="metric-tile">
+                      <span>{isZh ? "健康分" : "Health"}</span>
+                      <strong><Activity size={14} /> {productDashboard.healthScore}</strong>
+                    </div>
+                  </div>
+
+                  <div className="product-detail-grid">
+                    <div className="panel">
+                      <div className="panel-header">
+                        <h2>{selectedProduct.title}</h2>
+                        <p>{selectedProduct.valueProposition || (isZh ? "补充产品定位与价值主张。" : "Add positioning and value proposition.")}</p>
+                      </div>
+                      <div className="status-list">
+                        <div className="status-item">
+                          <div><strong>{isZh ? "目标用户" : "Target User"}</strong></div>
+                          <span>{selectedProduct.targetUser || "--"}</span>
+                        </div>
+                        <div className="status-item">
+                          <div><strong>{isZh ? "来源项目" : "Source Project"}</strong></div>
+                          <span>{productDashboard.projectTitle}</span>
+                        </div>
+                        <div className="status-item">
+                          <div><strong>{isZh ? "近期状态" : "Recent Status"}</strong></div>
+                          <span>{selectedProduct.recentStatusSummary || "--"}</span>
+                        </div>
+                        <div className="status-item">
+                          <div><strong>{isZh ? "链路概览" : "Lifecycle"}</strong></div>
+                          <span>{[selectedIdea?.title, selectedOpportunity?.title, selectedProject?.title, selectedProduct.title].filter(Boolean).join(" -> ")}</span>
+                        </div>
+                      </div>
+                      <div className="card-actions card-actions-start">
+                        <button className="btn btn-primary" onClick={() => navigate(`/products/${selectedProduct.id}`)}>
+                          {isZh ? "打开产品详情" : "Open Product Detail"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="stack-side-panel">
+                      <div className="panel">
+                        <div className="panel-header">
+                          <h2>{isZh ? "健康切面" : "Health Slice"}</h2>
+                        </div>
+                        <div className="timeline-list">
+                          <div className="timeline-item">
+                            <div>
+                              <strong>{isZh ? "阶段健康" : "Stage Health"}</strong>
+                              <small>{selectedHealth?.summary || selectedProduct.healthSummary || "--"}</small>
+                            </div>
+                            <span className="tag tag-gray">{selectedHealth?.overallHealthScore ?? selectedProduct.healthScore ?? "--"}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="panel">
+                        <div className="panel-header">
+                          <h2>{isZh ? "近期记录" : "Recent Logs"}</h2>
+                        </div>
+                        <div className="timeline-list">
+                          {selectedEvents.length ? selectedEvents.map((item) => (
+                            <div key={item.id} className="timeline-item">
+                              <div>
+                                <strong>{item.eventTitle}</strong>
+                                <small>{item.createdAt}</small>
+                              </div>
+                              <span className="tag tag-gray">{item.eventType}</span>
+                            </div>
+                          )) : <div className="empty-list">{isZh ? "暂无产品记录。" : "No product logs yet."}</div>}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : (
         <div className="active-chat-container">
           <header className="active-chat-header">
             <button className="ghost-btn" onClick={() => setActiveThreadId(null)}>
               <ArrowLeft size={16} /> {isZh ? "返回首页" : "Home"}
             </button>
-
             <div className="header-actions">
-              <span className="pill" title="Expert selected">{isZh ? getChatExpertByKey(threads.find(t => t.id === activeThreadId)?.expertKey || "opc_solo_mentor").titleZh : "Expert"}</span>
-              <button
-                type="button"
-                className="chat-studio-expert-info"
-                onClick={() => handleShowExpertProfile(threads.find(t => t.id === activeThreadId)?.expertKey)}
-                title={isZh ? "查看专家设定" : "View expert profile"}
-                aria-label={isZh ? "查看专家设定" : "View expert profile"}
-              >
+              <span className="pill">{isZh ? getChatExpertByKey(threads.find((item) => item.id === activeThreadId)?.expertKey || "opc_solo_mentor").titleZh : getChatExpertByKey(threads.find((item) => item.id === activeThreadId)?.expertKey || "opc_solo_mentor").titleEn}</span>
+              <button type="button" className="chat-studio-expert-info" onClick={() => handleShowExpertProfile(threads.find((item) => item.id === activeThreadId)?.expertKey)}>
                 <Info size={16} />
               </button>
             </div>
           </header>
 
           <div className="chat-list">
-            {messages.map((m, i) => {
-              const isLast = i === messages.length - 1;
-              const isAssistantWaiting = isSending && isLast && m.role === "assistant" && m.content === "";
-              const showStreaming = isAssistantWaiting && streamingContent;
-              const showTyping = isAssistantWaiting && !streamingContent;
+            {messages.map((message, index) => {
+              const isLastAssistant = index === messages.length - 1 && message.role === "assistant";
+              const isStreaming = isLastAssistant && isSending;
+              const showTypingOnly = isStreaming && !streamingContent && !streamingReasoning;
               return (
-                <div key={m.id} className={`chat-bubble-row ${m.role === "user" ? "is-user" : ""}`}>
-                  <div className={`chat-avatar ${m.role === "user" ? "avatar-user" : "avatar-expert"}`}>
-                    {m.role === "user" ? <User size={18} /> : <Bot size={18} />}
+                <div key={message.id} className={`chat-bubble-row ${message.role === "user" ? "is-user" : ""}`}>
+                  <div className={`chat-avatar ${message.role === "user" ? "avatar-user" : "avatar-expert"}`}>
+                    {message.role === "user" ? <User size={18} /> : <img src="/opseeky-logo.svg" alt="" className="chat-avatar-img" />}
                   </div>
-                  <div className="chat-message-content">
-                    {showStreaming && <p>{streamingContent}<span className="persona-chat-caret" /></p>}
-                    {showTyping && <p className="chat-typing-dots"><span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" /></p>}
-                    {!showStreaming && !showTyping && (
+                  <div className={`chat-message-content ${showTypingOnly ? "chat-message-typing" : ""}`}>
+                    {message.role === "assistant" && isStreaming ? (
                       <>
-                        <p>{m.content}</p>
-                        {m.reasoningContent && (
-                          <div className="reasoning">{m.reasoningContent}</div>
-                        )}
+                        <div className="reasoning">
+                          {streamingReasoning || (isZh ? "思考中…" : "Thinking…")}
+                        </div>
+                        <p>
+                          {streamingContent}
+                          {isSending ? <span className="persona-chat-caret" /> : null}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        {message.role === "assistant" && message.reasoningContent ? <div className="reasoning">{message.reasoningContent}</div> : null}
+                        <p>{message.content}</p>
                       </>
                     )}
                   </div>
@@ -380,19 +884,20 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
           <div className="chat-input-area">
             <div className="hero-composer">
               <textarea
-                placeholder={isZh ? "输入回复..." : "Type reply..."}
+                placeholder={isZh ? "继续提问、追问或记录你的新想法..." : "Continue the conversation..."}
                 value={inputVal}
-                onChange={(e) => setInputVal(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    handleSend();
+                onChange={(event) => setInputVal(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    void handleSend();
                   }
                 }}
                 disabled={!hasModel || isSending}
               />
-              <div className="hero-composer-footer" style={{ justifyContent: 'flex-end' }}>
-                <button className="btn btn-primary" onClick={() => handleSend()} disabled={!inputVal.trim() || !hasModel || isSending}>
+              <div className="hero-composer-footer" style={{ justifyContent: "space-between" }}>
+                <span className="tag tag-gray"><Bot size={12} /> {isZh ? activeExpert.titleZh : activeExpert.titleEn}</span>
+                <button className="btn btn-primary" onClick={() => void handleSend()} disabled={!inputVal.trim() || !hasModel || isSending}>
                   {isSending ? <RefreshCw size={14} className="spin" /> : <Send size={14} />}
                 </button>
               </div>
@@ -400,11 +905,33 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
           </div>
         </div>
       )}
-      <RoleProfileModal
-        isZh={isZh}
-        payload={expertProfilePayload}
-        onClose={() => setExpertProfilePayload(null)}
-      />
+
+      {errorMsg ? <div className="error-text" style={{ marginTop: 16 }}>{errorMsg}</div> : null}
+      <RoleProfileModal isZh={isZh} payload={expertProfilePayload} onClose={() => setExpertProfilePayload(null)} />
+
+      {pendingDelete ? (
+        <div
+          className="confirm-delete-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-title"
+          onClick={() => setPendingDelete(null)}
+        >
+          <div className="confirm-delete-modal" onClick={(e) => e.stopPropagation()}>
+            <h2 id="confirm-delete-title" className="confirm-delete-title">{confirmDeleteModalTitle}</h2>
+            <p className="confirm-delete-hint">{isZh ? "删除后不可恢复。" : "This cannot be undone."}</p>
+            <div className="confirm-delete-actions">
+              <button type="button" className="btn" onClick={() => setPendingDelete(null)}>
+                {isZh ? "取消" : "Cancel"}
+              </button>
+              <button type="button" className="btn btn-primary danger" onClick={handleConfirmDelete}>
+                {isZh ? "确定删除" : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
+

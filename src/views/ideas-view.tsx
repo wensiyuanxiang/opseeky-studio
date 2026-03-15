@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Search, Trash2, Edit3, Save, X, Lightbulb, Zap } from "lucide-react";
+import { Plus, Search, Trash2, Edit3, Save, X, Lightbulb, Zap, ArrowUpRight } from "lucide-react";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
 import {
@@ -294,6 +294,15 @@ export function IdeasView({ isZh }: IdeasViewProps) {
                   >
                     <Zap size={14} />
                     {isZh ? "用此想法快速诊断" : "Quick diagnose this"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                    onClick={() => navigate(`/opportunities?sourceIdeaId=${encodeURIComponent(idea.id)}&title=${encodeURIComponent(idea.title)}&description=${encodeURIComponent(idea.rawDescription || "")}`)}
+                  >
+                    <ArrowUpRight size={14} />
+                    {isZh ? "升级为机会" : "Promote to opportunity"}
                   </button>
                 </div>
               </>

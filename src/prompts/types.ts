@@ -15,6 +15,15 @@ export type ChatTopicPreset = {
   placeholderEn: string;
 };
 
+export type ExpertCategoryKey =
+  | "creative"
+  | "product"
+  | "sales"
+  | "operations"
+  | "user"
+  | "management"
+  | "life";
+
 export type ChatExpertPreset = {
   key: string;
   titleZh: string;
@@ -24,4 +33,6 @@ export type ChatExpertPreset = {
   systemZh: string;
   systemEn: string;
   source: "builtin" | "marketplace";
+  category: ExpertCategoryKey;
+  pinned?: boolean;
 };

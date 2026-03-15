@@ -17,6 +17,11 @@ import { OpportunitiesView } from "./views/opportunities-view";
 import { OpportunityDetailView } from "./views/opportunity-detail-view";
 import { PersonaChatView } from "./views/persona-chat-view";
 import { QuickAnalysisView } from "./views/quick-analysis-view";
+import { ProjectsView } from "./views/projects-view";
+import { ProjectDetailView } from "./views/project-detail-view";
+import { ProductsView } from "./views/products-view";
+import { ProductDetailView } from "./views/product-detail-view";
+import { AgentsView } from "./views/agents-view";
 
 function RedirectDeepAnalysis() {
   const [searchParams] = useSearchParams();
@@ -88,10 +93,15 @@ function App() {
         <Routes>
           <Route path="/" element={<Navigate to="/chat" replace />} />
           <Route path="/chat" element={<ChatStudioView isZh={isZh} />} />
+          <Route path="/agents" element={<AgentsView isZh={isZh} />} />
           <Route path="/ideas" element={<IdeasView isZh={isZh} />} />
           <Route path="/opportunities" element={<OpportunitiesView isZh={isZh} />} />
           <Route path="/opportunities/:id" element={<OpportunityDetailView isZh={isZh} />} />
           <Route path="/opportunities/:id/persona/:personaId" element={<PersonaChatView isZh={isZh} />} />
+          <Route path="/projects" element={<ProjectsView isZh={isZh} />} />
+          <Route path="/projects/:id" element={<ProjectDetailView isZh={isZh} />} />
+          <Route path="/products" element={<ProductsView isZh={isZh} />} />
+          <Route path="/products/:id" element={<ProductDetailView isZh={isZh} />} />
           <Route path="/analysis/quick" element={<QuickAnalysisView isZh={isZh} />} />
           <Route path="/analysis/deep" element={<RedirectDeepAnalysis />} />
           <Route

@@ -1,10 +1,12 @@
 import { PropsWithChildren, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Settings2 } from "lucide-react";
-import { NavLink, useLocation } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Settings2, Bot, Bell, User, X } from "lucide-react";
+import { NavLink, Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
 
 import { GlobalChatFab } from "./global-chat-fab";
 import { settingsPath, workspaceNavItems } from "../data/workspace-nav";
+import { MessageCenterPanel } from "./message-center-panel";
+import { PersonalCenterSidebar } from "./personal-center-sidebar";
 
 type WorkspaceLayoutProps = PropsWithChildren<{
   isZh: boolean;
@@ -12,20 +14,27 @@ type WorkspaceLayoutProps = PropsWithChildren<{
 
 export function WorkspaceLayout({ isZh, children }: WorkspaceLayoutProps) {
   const [collapsed, setCollapsed] = useState(false);
+  const [messageCenterOpen, setMessageCenterOpen] = useState(false);
+  const [personalCenterOpen, setPersonalCenterOpen] = useState(false);
   const location = useLocation();
 
   const activeTitle = useMemo(() => {
     const active = workspaceNavItems.find((item) => item.path === location.pathname);
     if (active) return isZh ? active.labelZh : active.labelEn;
-    if (location.pathname.startsWith("/chat")) return isZh ? "对话首页" : "Chat";
+    if (location.pathname === "/agents") return isZh ? "顾问团" : "Advisors";
+    if (location.pathname.startsWith("/chat")) return isZh ? "首页" : "Chat";
     if (location.pathname.startsWith("/analysis/quick")) return isZh ? "想法 · 快速诊断" : "Idea · Quick Diagnosis";
     if (location.pathname.startsWith("/opportunities/") && location.pathname !== "/opportunities") return isZh ? "机会 · 深度分析" : "Opportunity · Deep Analysis";
+    if (location.pathname.startsWith("/projects/") && location.pathname !== "/projects") return isZh ? "项目 · MVP 工作台" : "Project · MVP Workspace";
+    if (location.pathname.startsWith("/products/") && location.pathname !== "/products") return isZh ? "产品 · 生命周期" : "Product · Lifecycle";
     if (location.pathname === settingsPath) return isZh ? "模型设置中心" : "Model Center";
     return isZh ? "工作台" : "Workspace";
   }, [isZh, location.pathname]);
 
-  const isOpportunityOrPersonaChat = /^\/opportunities\/[^/]+(\/.*)?$/.test(location.pathname);
-  const hideMainHeader = isOpportunityOrPersonaChat;
+  const isImmersiveDetail = /^\/opportunities\/[^/]+(\/.*)?$/.test(location.pathname)
+    || /^\/projects\/[^/]+$/.test(location.pathname)
+    || /^\/products\/[^/]+$/.test(location.pathname);
+  const hideMainHeader = isImmersiveDetail;
 
   return (
     <div className="workspace-root">
@@ -74,14 +83,61 @@ export function WorkspaceLayout({ isZh, children }: WorkspaceLayoutProps) {
 
       <main className="workspace-main">
         {!hideMainHeader && (
-          <header className="workspace-header workspace-header-compact">
+          <header className="workspace-header workspace-header-compact workspace-header-with-actions">
             <div>
               <h1>{activeTitle}</h1>
             </div>
+            <div className="workspace-header-actions">
+              <Link
+                to="/agents"
+                className="workspace-header-action-btn"
+                title={isZh ? "顾问团" : "Advisors"}
+              >
+                <Bot size={18} />
+                <span>{isZh ? "顾问团" : "Advisors"}</span>
+              </Link>
+              <button
+                type="button"
+                className="workspace-header-action-btn"
+                onClick={() => setMessageCenterOpen((v) => !v)}
+                title={isZh ? "消息中心" : "Messages"}
+                aria-expanded={messageCenterOpen}
+              >
+                <Bell size={18} />
+                <span>{isZh ? "消息" : "Messages"}</span>
+              </button>
+              <button
+                type="button"
+                className="workspace-header-action-btn workspace-header-action-avatar"
+                onClick={() => setPersonalCenterOpen((v) => !v)}
+                title={isZh ? "个人中心" : "Personal Center"}
+                aria-expanded={personalCenterOpen}
+              >
+                <User size={18} />
+              </button>
+            </div>
           </header>
         )}
-        <section className={clsx("workspace-content", hideMainHeader && "workspace-content-no-header")}>{children}</section>
+        <section
+          className={clsx(
+            "workspace-content",
+            hideMainHeader && "workspace-content-no-header",
+            location.pathname === "/chat" && "workspace-content--chat-home"
+          )}
+        >
+          {children}
+        </section>
       </main>
+      {messageCenterOpen && (
+        <MessageCenterPanel isZh={isZh} onClose={() => setMessageCenterOpen(false)} />
+      )}
+      {personalCenterOpen && (
+        <PersonalCenterSidebar
+          isZh={isZh}
+          currentPath={location.pathname}
+          onClose={() => setPersonalCenterOpen(false)}
+        />
+      )}
       <GlobalChatFab isZh={isZh} />
     </div>
   );

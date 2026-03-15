@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from "react";
-import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp, Info } from "lucide-react";
+import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { useGlobalChat } from "../contexts/global-chat-context";
 import { getChatExperts, getChatExpertByKey } from "../prompts/experts";
 import { getPersonaInterviewPrompts } from "../data/persona-interview-prompts";
@@ -148,11 +148,13 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
               <span
                 className="global-chat-role-avatar global-chat-role-avatar--advisor"
                 onClick={handleShowAdvisorProfile}
-                title={isZh ? "查看设定" : "View profile"}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => e.key === "Enter" && handleShowAdvisorProfile(e as unknown as React.MouseEvent)()}
-              >
+                      title={isZh ? "查看设定" : "View profile"}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleShowAdvisorProfile(e as unknown as React.MouseEvent);
+                      }}
+                    >
                 <Lightbulb size={20} />
               </span>
               <div>
@@ -261,40 +263,67 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                 if (isAdvisorWaiting && advisorStreaming) {
                   return (
                     <div key={m.id} className="global-chat-msg global-chat-msg-assistant">
-                      <span className="global-chat-msg-label">AI</span>
-                      <span className="global-chat-msg-content">{advisorStreaming}<span className="persona-chat-caret" /></span>
+                      <div className="global-chat-msg-avatar-wrap">
+                        <img src="/opseeky-logo.svg" alt="" />
+                      </div>
+                      <div className="global-chat-msg-bubble-wrap">
+                        <span className="global-chat-msg-label">{isPersonaMode && selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
+                        <span className="global-chat-msg-content">{advisorStreaming}<span className="persona-chat-caret" /></span>
+                      </div>
                     </div>
                   );
                 }
                 if (isAdvisorWaiting && !advisorStreaming) {
                   return (
                     <div key={m.id} className="global-chat-msg global-chat-msg-assistant">
-                      <span className="global-chat-msg-label">AI</span>
-                      <span className="global-chat-msg-content global-chat-msg-typing">
-                        <span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" />
-                      </span>
+                      <div className="global-chat-msg-avatar-wrap">
+                        <img src="/opseeky-logo.svg" alt="" />
+                      </div>
+                      <div className="global-chat-msg-bubble-wrap">
+                        <span className="global-chat-msg-label">{isPersonaMode && selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
+                        <span className="global-chat-msg-content global-chat-msg-typing">
+                          <span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" />
+                        </span>
+                      </div>
                     </div>
                   );
                 }
                 return (
                   <div key={m.id} className={`global-chat-msg global-chat-msg-${m.role}`}>
-                    <span className="global-chat-msg-label">{m.role === "user" ? (isZh ? "你" : "You") : (isPersonaMode ? (selectedRole?.type === "persona" ? selectedRole.name : "AI") : "AI")}</span>
-                    <span className="global-chat-msg-content">{m.content}</span>
+                    {m.role === "assistant" ? (
+                      <div className="global-chat-msg-avatar-wrap">
+                        <img src="/opseeky-logo.svg" alt="" />
+                      </div>
+                    ) : null}
+                    <div className="global-chat-msg-bubble-wrap">
+                      <span className="global-chat-msg-label">{m.role === "user" ? (isZh ? "你" : "You") : (isPersonaMode && selectedRole?.type === "persona" ? selectedRole.name : "AI")}</span>
+                      <span className="global-chat-msg-content">{m.content}</span>
+                    </div>
                   </div>
                 );
               })}
               {isPersonaMode && personaSending && personaStreaming && (
                 <div className="global-chat-msg global-chat-msg-assistant">
-                  <span className="global-chat-msg-label">{selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
-                  <span className="global-chat-msg-content">{personaStreaming}<span className="persona-chat-caret" /></span>
+                  <div className="global-chat-msg-avatar-wrap">
+                    <img src="/opseeky-logo.svg" alt="" />
+                  </div>
+                  <div className="global-chat-msg-bubble-wrap">
+                    <span className="global-chat-msg-label">{selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
+                    <span className="global-chat-msg-content">{personaStreaming}<span className="persona-chat-caret" /></span>
+                  </div>
                 </div>
               )}
               {isPersonaMode && personaSending && !personaStreaming && (
                 <div className="global-chat-msg global-chat-msg-assistant">
-                  <span className="global-chat-msg-label">{selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
-                  <span className="global-chat-msg-content global-chat-msg-typing">
-                    <span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" />
-                  </span>
+                  <div className="global-chat-msg-avatar-wrap">
+                    <img src="/opseeky-logo.svg" alt="" />
+                  </div>
+                  <div className="global-chat-msg-bubble-wrap">
+                    <span className="global-chat-msg-label">{selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
+                    <span className="global-chat-msg-content global-chat-msg-typing">
+                      <span className="persona-chat-dot" /><span className="persona-chat-dot" /><span className="persona-chat-dot" />
+                    </span>
+                  </div>
                 </div>
               )}
               <div ref={endRef} />

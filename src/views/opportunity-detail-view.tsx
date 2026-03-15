@@ -964,6 +964,11 @@ export function OpportunityDetailView({ isZh }: OpportunityDetailViewProps) {
       )}
 
       {error && <p className="error-text">{error}</p>}
+      <RoleProfileModal
+        isZh={isZh}
+        payload={profilePayload}
+        onClose={() => setProfilePayload(null)}
+      />
     </div>
   );
 }

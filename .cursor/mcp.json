@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "opseeky": {
+      "command": "node",
+      "args": ["/Users/fwding/000-ai-product/S16-opseeky-idea/mcp-server/dist/index.js"]
+    }
+  }
+}
