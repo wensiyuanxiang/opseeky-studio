@@ -1,5 +1,5 @@
 import { useRef, useEffect, useState } from "react";
-import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp, CheckCircle2, AlertCircle, Zap } from "lucide-react";
+import { ArrowLeft, Lightbulb, Briefcase, Send, X, Loader2, ChevronDown, ChevronUp, CheckCircle2, AlertCircle, Zap, MessageSquarePlus, Trash2 } from "lucide-react";
 import { getToolLabel } from "../data/chat-tools";
 import { useGlobalChat } from "../contexts/global-chat-context";
 import { getChatExperts, getChatExpertByKey } from "../prompts/experts";
@@ -17,24 +17,28 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
     messages,
     advisorStreaming,
     pageContext,
+    customPresets,
     selectRole,
     goBack,
     sendMessage,
+    setMessages,
     getPersonaChatState,
     confirmPendingTools,
   } = useGlobalChat();
-  const experts = getChatExperts();
+  const experts = getChatExperts(customPresets);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   const [promptsExpanded, setPromptsExpanded] = useState(false);
   const [profilePayload, setProfilePayload] = useState<RoleProfileModalPayload | null>(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const lastScrollAtRef = useRef(0);
+  const STREAM_SCROLL_THROTTLE_MS = 300;
 
   const handleShowExpertProfile = (expertKey: string) => (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const ex = getChatExpertByKey(expertKey);
+    const ex = getChatExpertByKey(expertKey, customPresets);
     setProfilePayload({ kind: "expert", expert: ex });
   };
   const handleShowPersonaProfile = (personaId: string) => async (e: React.MouseEvent) => {
@@ -100,7 +104,14 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, displayMessages, personaStreaming, advisorStreaming]);
+  }, [messages, displayMessages]);
+
+  useEffect(() => {
+    const now = Date.now();
+    if (now - lastScrollAtRef.current < STREAM_SCROLL_THROTTLE_MS) return;
+    lastScrollAtRef.current = now;
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [personaStreaming, advisorStreaming]);
 
   const handleSend = async () => {
     const t = input.trim();
@@ -126,17 +137,60 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
           ? isZh ? selectedRole.titleZh : selectedRole.titleEn
           : "";
 
+  const topicLabel = isZh ? pageContext.topicLabelZh : pageContext.topicLabelEn;
+  const chatTitle = view === "chat" && selectedRole && topicLabel
+    ? `${topicLabel} · ${roleLabel}`
+    : roleLabel;
+
   return (
     <div className="global-chat-panel">
       <div className="global-chat-panel-header">
-        <span className="global-chat-panel-title">
-          {view === "role-select"
-            ? isZh ? "选择对话角色" : "Choose role"
-            : roleLabel}
-        </span>
-        <button type="button" className="global-chat-panel-close" onClick={onClose} aria-label={isZh ? "关闭" : "Close"}>
-          <X size={18} />
-        </button>
+        {view === "chat" && selectedRole ? (
+          <>
+            <button type="button" className="global-chat-back" onClick={goBack} title={isZh ? "返回" : "Back"}>
+              <ArrowLeft size={18} />
+            </button>
+            <span className="global-chat-panel-title" title={chatTitle}>{chatTitle}</span>
+            <div className="global-chat-panel-header-actions">
+              <button
+                type="button"
+                className="global-chat-bar-btn"
+                onClick={() => {
+                  if (!window.confirm(isZh ? "确定开始新会话？将返回角色选择。" : "Start a new session? You will return to role selection.")) return;
+                  goBack();
+                }}
+                title={isZh ? "新建会话" : "New session"}
+              >
+                <MessageSquarePlus size={16} />
+                <span>{isZh ? "新建会话" : "New"}</span>
+              </button>
+              <button
+                type="button"
+                className="global-chat-bar-btn"
+                onClick={() => {
+                  if (!window.confirm(isZh ? "确定清空当前对话？此操作不可恢复。" : "Clear this conversation? This cannot be undone.")) return;
+                  setMessages([]);
+                }}
+                title={isZh ? "清理对话" : "Clear conversation"}
+              >
+                <Trash2 size={16} />
+                <span>{isZh ? "清理对话" : "Clear"}</span>
+              </button>
+            </div>
+            <button type="button" className="global-chat-panel-close" onClick={onClose} aria-label={isZh ? "关闭" : "Close"}>
+              <X size={18} />
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="global-chat-panel-title">
+              {isZh ? "选择对话角色" : "Choose role"}
+            </span>
+            <button type="button" className="global-chat-panel-close" onClick={onClose} aria-label={isZh ? "关闭" : "Close"}>
+              <X size={18} />
+            </button>
+          </>
+        )}
       </div>
 
       <div className="global-chat-panel-body">
@@ -242,12 +296,6 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
 
         {view === "chat" && selectedRole && (
           <div className="global-chat-chat">
-            <div className="global-chat-chat-bar">
-              <button type="button" className="global-chat-back" onClick={goBack}>
-                <ArrowLeft size={18} />
-              </button>
-              <span className="global-chat-chat-role">{roleLabel}</span>
-            </div>
             <div className="global-chat-messages">
               {!isPersonaMode && displayMessages.length === 0 && (
                 <p className="global-chat-empty">
@@ -338,6 +386,12 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                             </button>
                           </div>
                         </div>
+                      )}
+                      {m.role === "assistant" && (
+                        <details className="global-chat-reasoning-details">
+                          <summary className="global-chat-reasoning-summary">{isZh ? "思考过程" : "Thinking"}</summary>
+                          <pre className="global-chat-reasoning-pre">{m.reasoning?.trim() || (isZh ? "（该回复无思考过程）" : "(No thinking for this reply)")}</pre>
+                        </details>
                       )}
                       <span className="global-chat-msg-content">{m.content}</span>
                     </div>

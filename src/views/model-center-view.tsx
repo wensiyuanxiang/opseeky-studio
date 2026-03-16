@@ -48,6 +48,12 @@ const providerPresets: ProviderPreset[] = [
     suggestedModel: "doubao-lite-32k",
   },
   {
+    id: "ark-coding",
+    label: "Volcengine Coding Plan",
+    suggestedBaseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
+    suggestedModel: "doubao-seed-2.0-code",
+  },
+  {
     id: "custom",
     label: "Custom API",
     suggestedBaseUrl: "https://",

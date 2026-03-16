@@ -54,6 +54,7 @@ export type ChatMessage = {
   id: string;
   role: "user" | "assistant";
   content: string;
+  reasoning?: string;
   toolActions?: ToolAction[];
   pendingToolData?: PendingToolData;
 };
@@ -77,6 +78,8 @@ const defaultContext: PageContext = {
 
 export type PersonaChatState = { messages: ChatMessage[]; streaming: string };
 
+export type ChatExpertPreset = import("../prompts/types").ChatExpertPreset;
+
 export type GlobalChatContextValue = {
   pageContext: PageContext;
   setPageContext: (ctx: Partial<PageContext>) => void;
@@ -86,6 +89,7 @@ export type GlobalChatContextValue = {
   selectedRole: SelectedRole | null;
   messages: ChatMessage[];
   advisorStreaming: string;
+  customPresets: ChatExpertPreset[];
   selectRole: (role: SelectedRole) => void;
   goBack: () => void;
   sendMessage: (content: string) => Promise<void>;
@@ -114,13 +118,59 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
   const [personaMessages, setPersonaMessages] = useState<Record<string, ChatMessage[]>>({});
   const [personaStreaming, setPersonaStreamingState] = useState<Record<string, string>>({});
   const [advisorStreaming, setAdvisorStreaming] = useState("");
+  const [customRoles, setCustomRoles] = useState<Array<{ id: string; name: string; systemPrompt: string; description: string; createdAt?: string; updatedAt?: string }>>([]);
   const streamUnlistenRef = useRef<(() => void) | null>(null);
   const advisorStreamUnlistenRef = useRef<(() => void) | null>(null);
+  const advisorStreamBufferRef = useRef("");
+  const advisorRafRef = useRef<number | null>(null);
+  const advisorReasoningRef = useRef("");
+  const personaStreamBufferRef = useRef<Record<string, string>>({});
+  const personaRafRef = useRef<number | null>(null);
+  const personaReasoningRef = useRef("");
 
   const sessionKey = useMemo(
     () => advisorSessionKey(pageContext.topic, pageContext.opportunityId),
     [pageContext.topic, pageContext.opportunityId],
   );
+
+  useEffect(() => {
+    import("../lib/storage-api").then(({ listCustomRoles }) => {
+      listCustomRoles().then(setCustomRoles).catch(() => {});
+    });
+  }, []);
+
+  const customPresets = useMemo(() => {
+    return customRoles.map((r) => ({
+      key: `custom-${r.id}`,
+      titleZh: r.name,
+      titleEn: r.name,
+      descriptionZh: r.description || "",
+      descriptionEn: r.description || "",
+      systemZh: r.systemPrompt,
+      systemEn: r.systemPrompt,
+      source: "custom" as const,
+      category: "product" as const,
+      customRoleId: r.id,
+    }));
+  }, [customRoles]);
+
+  const flushAdvisorStream = useCallback(() => {
+    advisorRafRef.current = null;
+    setAdvisorStreaming(advisorStreamBufferRef.current);
+  }, []);
+  const scheduleAdvisorStreamFlush = useCallback(() => {
+    if (advisorRafRef.current != null) return;
+    advisorRafRef.current = requestAnimationFrame(() => flushAdvisorStream());
+  }, [flushAdvisorStream]);
+
+  const flushPersonaStream = useCallback(() => {
+    personaRafRef.current = null;
+    setPersonaStreamingState((prev) => ({ ...prev, ...personaStreamBufferRef.current }));
+  }, []);
+  const schedulePersonaStreamFlush = useCallback(() => {
+    if (personaRafRef.current != null) return;
+    personaRafRef.current = requestAnimationFrame(() => flushPersonaStream());
+  }, [flushPersonaStream]);
 
   const messages =
     selectedRole && (selectedRole.type === "advisor" || selectedRole.type === "expert")
@@ -213,6 +263,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         const isZh = true;
         const systemPrompt = buildPersonaSystemPrompt(persona, isZh);
         const streamId = `persona-${opportunityId}-${personaId}-${Date.now()}`;
+        personaReasoningRef.current = "";
 
         const list = personaMessages[key] ?? [];
         const apiMessages: Array<{ role: string; content: string }> = [
@@ -226,15 +277,24 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
           event: string;
           delta?: string;
           content?: string;
+          reasoning?: string;
         }>("model-chat-stream", (event) => {
           if (event.payload.streamId !== streamId) return;
           if (event.payload.event === "error") return;
-          setPersonaStreaming(opportunityId, personaId, (prev) => {
-            if (event.payload.event === "done" && event.payload.content != null)
-              return event.payload.content;
-            if (event.payload.delta) return prev + event.payload.delta;
-            return prev;
-          });
+          if (event.payload.event === "done" && event.payload.content != null) {
+            delete personaStreamBufferRef.current[key];
+            if (event.payload.reasoning != null) personaReasoningRef.current = event.payload.reasoning;
+            setPersonaStreaming(opportunityId, personaId, event.payload.content);
+            return;
+          }
+          if (event.payload.event === "reasoning" && event.payload.reasoning) {
+            personaReasoningRef.current += event.payload.reasoning;
+            return;
+          }
+          if (event.payload.delta) {
+            personaStreamBufferRef.current[key] = (personaStreamBufferRef.current[key] ?? "") + event.payload.delta;
+            schedulePersonaStreamFlush();
+          }
         });
         streamUnlistenRef.current = unlisten;
 
@@ -249,16 +309,19 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         streamUnlistenRef.current = null;
 
         const finalContent = (fullContent || "").trim();
+        const reasoning = personaReasoningRef.current.trim() || undefined;
+        personaReasoningRef.current = "";
         setPersonaStreaming(opportunityId, personaId, "");
         setPersonaMessages((prev) => {
           const list = prev[key] ?? [];
           const next = [...list];
           const last = next[next.length - 1];
-          if (last && last.role === "assistant") next[next.length - 1] = { ...last, content: finalContent };
+          if (last && last.role === "assistant") next[next.length - 1] = { ...last, content: finalContent, reasoning };
           return { ...prev, [key]: next };
         });
       } catch (e) {
         const isZhLang = true;
+        personaReasoningRef.current = "";
         setPersonaStreaming(opportunityId, personaId, "");
         setPersonaMessages((prev) => {
           const list = prev[key] ?? [];
@@ -271,7 +334,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [setPersonaStreaming, personaMessages]
+    [setPersonaStreaming, personaMessages, schedulePersonaStreamFlush]
   );
 
   const isZh = true;
@@ -300,22 +363,25 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
 
       try {
         const { streamModelChatCompletion } = await import("../lib/storage-api");
-        const { getChatExpertByKey } = await import("../prompts/experts");
+        const { getChatExpertByKey, SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_ZH, SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_EN } = await import("../prompts/experts");
         const { CHAT_TOOLS } = await import("../data/chat-tools");
+        const noAdviceConstraint = isZh ? SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_ZH : SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_EN;
         let system = "";
         if (selectedRole.type === "expert") {
-          const expert = getChatExpertByKey(selectedRole.expertKey);
-          system = isZh ? expert.systemZh : expert.systemEn;
+          const expert = getChatExpertByKey(selectedRole.expertKey, customPresets);
+          system = (isZh ? expert.systemZh : expert.systemEn) + noAdviceConstraint;
         } else {
-          system = isZh
+          system = (isZh
             ? `你是机会探索与创业分析助手。当前用户所在页面/主题：${pageContext.topicLabelZh}。${pageContext.summary ? `\n\n当前上下文摘要：\n${pageContext.summary}` : ""}\n\n请基于上述上下文与用户对话，帮助其澄清想法、缩小目标用户、发现关键问题或推进分析。回答简洁、可执行。\n\n你有能力帮用户保存想法、笔记、机会和项目到本地工作台。当用户提到"保存"、"记录"、"记下来"等意图时，主动调用对应工具。保存成功后告知用户。`
-            : `You are an opportunity exploration and startup analysis assistant. Current page/theme: ${pageContext.topicLabelEn}.${pageContext.summary ? `\n\nContext summary:\n${pageContext.summary}` : ""}\n\nRespond based on this context; be concise and actionable.\n\nYou can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, proactively call the corresponding tool.`;
+            : `You are an opportunity exploration and startup analysis assistant. Current page/theme: ${pageContext.topicLabelEn}.${pageContext.summary ? `\n\nContext summary:\n${pageContext.summary}` : ""}\n\nRespond based on this context; be concise and actionable.\n\nYou can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, proactively call the corresponding tool.`) + noAdviceConstraint;
         }
         const apiMessages: Array<{ role: string; content: string }> = [
           { role: "system", content: system },
           ...conversationSoFar.map((m) => ({ role: m.role, content: m.content || "" })),
         ];
         const streamId = `advisor-${Date.now()}`;
+        advisorStreamBufferRef.current = "";
+        advisorReasoningRef.current = "";
 
         advisorStreamUnlistenRef.current?.();
         const unlisten = await listen<{
@@ -323,11 +389,17 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
           event: string;
           delta?: string;
           content?: string;
+          reasoning?: string;
           toolCall?: { name: string; arguments: string; toolCalls?: unknown[]; messages?: unknown[] } | null;
           toolResult?: { name: string; success: boolean; data: unknown } | null;
         }>("model-chat-stream", (event) => {
           if (event.payload.streamId !== streamId) return;
           if (event.payload.event === "error") return;
+
+          if (event.payload.event === "reasoning" && event.payload.reasoning) {
+            advisorReasoningRef.current += event.payload.reasoning;
+            return;
+          }
 
           if (event.payload.event === "tool_pending" && event.payload.toolCall) {
             const pending = event.payload.toolCall;
@@ -387,12 +459,16 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
             return;
           }
 
-          setAdvisorStreaming((prev) => {
-            if (event.payload.event === "done" && event.payload.content != null)
-              return event.payload.content;
-            if (event.payload.delta) return prev + event.payload.delta;
-            return prev;
-          });
+          if (event.payload.event === "done" && event.payload.content != null) {
+            advisorStreamBufferRef.current = "";
+            if (event.payload.reasoning != null) advisorReasoningRef.current = event.payload.reasoning;
+            setAdvisorStreaming(event.payload.content);
+            return;
+          }
+          if (event.payload.delta) {
+            advisorStreamBufferRef.current += event.payload.delta;
+            scheduleAdvisorStreamFlush();
+          }
         });
         advisorStreamUnlistenRef.current = unlisten;
 
@@ -409,18 +485,21 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         advisorStreamUnlistenRef.current = null;
 
         const finalContent = (fullContent || "").trim();
+        const reasoning = advisorReasoningRef.current.trim() || undefined;
+        advisorReasoningRef.current = "";
         setAdvisorStreaming("");
-        if (finalContent) {
+        if (finalContent || reasoning) {
           setMessagesState((prev) => {
             const next = [...prev];
             const last = next[next.length - 1];
             if (last && last.role === "assistant")
-              next[next.length - 1] = { ...last, content: finalContent };
+              next[next.length - 1] = { ...last, content: finalContent || last.content, reasoning };
             return next;
           });
         }
         window.dispatchEvent(new CustomEvent("opseeky:workspace-updated"));
       } catch (e) {
+        advisorReasoningRef.current = "";
         setAdvisorStreaming("");
         const errMsg = e instanceof Error ? e.message : String(e);
         setMessagesState((prev) => {
@@ -432,7 +511,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [selectedRole, pageContext, messages, sendPersonaMessage, isZh]
+    [selectedRole, pageContext, messages, sendPersonaMessage, isZh, scheduleAdvisorStreamFlush, customPresets]
   );
 
   const confirmPendingTools = useCallback(
@@ -459,6 +538,8 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         )
       );
       setAdvisorStreaming("");
+      advisorStreamBufferRef.current = "";
+      advisorReasoningRef.current = "";
 
       try {
         const { confirmChatTools: callConfirm } = await import("../lib/storage-api");
@@ -469,9 +550,14 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
           event: string;
           delta?: string;
           content?: string;
+          reasoning?: string;
           toolResult?: { name: string; success: boolean; data: unknown } | null;
         }>("model-chat-stream", (event) => {
           if (event.payload.streamId !== streamId) return;
+          if (event.payload.event === "reasoning" && event.payload.reasoning) {
+            advisorReasoningRef.current += event.payload.reasoning;
+            return;
+          }
           if (event.payload.event === "tool_result" && event.payload.toolResult) {
             const tr = event.payload.toolResult;
             setMessagesState((prev) =>
@@ -487,11 +573,15 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
             );
             return;
           }
-          if (event.payload.delta) {
-            setAdvisorStreaming((prev) => prev + event.payload.delta);
-          }
           if (event.payload.event === "done" && event.payload.content != null) {
+            advisorStreamBufferRef.current = "";
+            advisorReasoningRef.current = event.payload.reasoning ?? "";
             setAdvisorStreaming(event.payload.content);
+            return;
+          }
+          if (event.payload.delta) {
+            advisorStreamBufferRef.current += event.payload.delta;
+            scheduleAdvisorStreamFlush();
           }
         });
 
@@ -505,16 +595,19 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         unlisten();
 
         const finalContent = (content || "").trim();
+        const reasoning = advisorReasoningRef.current.trim() || undefined;
+        advisorReasoningRef.current = "";
         setAdvisorStreaming("");
-        if (finalContent) {
+        if (finalContent || reasoning) {
           setMessagesState((prev) =>
             prev.map((m) =>
-              m.id === messageId ? { ...m, content: finalContent } : m
+              m.id === messageId ? { ...m, content: finalContent || m.content, reasoning } : m
             )
           );
         }
         window.dispatchEvent(new CustomEvent("opseeky:workspace-updated"));
       } catch (e) {
+        advisorReasoningRef.current = "";
         setAdvisorStreaming("");
         const errMsg = e instanceof Error ? e.message : String(e);
         setMessagesState((prev) =>
@@ -524,7 +617,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
         );
       }
     },
-    [messages, isZh]
+    [messages, isZh, scheduleAdvisorStreamFlush]
   );
 
   useEffect(() => {
@@ -546,6 +639,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       selectedRole,
       messages,
       advisorStreaming,
+      customPresets,
       selectRole,
       goBack,
       sendMessage,
@@ -563,6 +657,7 @@ export function GlobalChatProvider({ children }: { children: ReactNode }) {
       selectedRole,
       messages,
       advisorStreaming,
+      customPresets,
       selectRole,
       goBack,
       sendMessage,

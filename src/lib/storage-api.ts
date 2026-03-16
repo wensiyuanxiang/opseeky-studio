@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   ChatThread,
   CreateChatThreadInput,
+  CreateCustomRoleInput,
   CreateCreativeInput,
   CreateIdeaInput,
   CreateJourneyEventInput,
@@ -35,7 +36,9 @@ import type {
   SaveProfileSettingsInput,
   StorageBootstrap,
   UpdateChatThreadInput,
+  UpdateCustomRoleInput,
   UpdateCreativeInput,
+  CustomRole,
   UpdateIdeaInput,
   UpdateOpportunityInput,
   UpdateProductInput,
@@ -99,6 +102,22 @@ export function updateChatThread(input: UpdateChatThreadInput) {
 
 export function deleteChatThread(id: string) {
   return invoke<void>("delete_chat_thread", { id });
+}
+
+export function listCustomRoles() {
+  return invoke<CustomRole[]>("list_custom_roles");
+}
+
+export function createCustomRole(input: CreateCustomRoleInput) {
+  return invoke<CustomRole>("create_custom_role", { input });
+}
+
+export function updateCustomRole(input: UpdateCustomRoleInput) {
+  return invoke<CustomRole>("update_custom_role", { input });
+}
+
+export function deleteCustomRole(id: string) {
+  return invoke<void>("delete_custom_role", { id });
 }
 
 export function listIdeaItems() {

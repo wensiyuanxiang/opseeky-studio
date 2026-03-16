@@ -5,18 +5,16 @@ import {
   AlertCircle,
   ArrowLeft,
   Bot,
-  Boxes,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   History,
   Info,
-  Lightbulb,
   Loader2,
+  MessageSquarePlus,
   RefreshCw,
   Send,
-  Sparkles,
-  Target,
+  Trash2,
   User,
   X,
   Zap,
@@ -29,6 +27,7 @@ import {
   createChatThread,
   listChatThreads,
   listCreativeItems,
+  listCustomRoles,
   listIdeaItems,
   listJourneyEvents,
   listModelConfigs,
@@ -45,13 +44,24 @@ import {
   deleteIdeaItem,
   deleteCreativeItem,
 } from "../lib/storage-api";
-import { chatTopicPresets, getChatExpertByKey, getChatExperts, getChatTopicByKey } from "../prompts/experts";
+import {
+  BARE_EXPERT_KEY,
+  chatTopicPresets,
+  customRoleToPreset,
+  getChatExpertByKey,
+  getChatExperts,
+  getChatTopicByKey,
+  getDefaultExpertKeyForTopic,
+  SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_EN,
+  SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_ZH,
+} from "../prompts/experts";
 import { CHAT_TOOLS, getToolLabel } from "../data/chat-tools";
 import type {
   ChatThread,
   CreativeItem,
   IdeaItem,
   JourneyEvent,
+  CustomRole,
   OpportunitySession,
   ProductHealthSnapshot,
   ProductItem,
@@ -149,15 +159,17 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
   const [streamingReasoning, setStreamingReasoning] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [expertProfilePayload, setExpertProfilePayload] = useState<RoleProfileModalPayload | null>(null);
-  const [bottomHistoryExpanded, setBottomHistoryExpanded] = useState(false);
+  const [bottomHistoryExpanded, setBottomHistoryExpanded] = useState(true);
   const [advisorDropdownOpen, setAdvisorDropdownOpen] = useState(false);
   const [archivePickerOpen, setArchivePickerOpen] = useState(false);
   type PendingDelete = { type: "thread"; item: ChatThread } | { type: "idea"; item: IdeaItem } | { type: "creative"; item: CreativeItem };
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [customRoles, setCustomRoles] = useState<CustomRole[]>([]);
 
   const appliedExpertKeyRef = useRef(false);
   const advisorDropdownRef = useRef<HTMLDivElement>(null);
   const archivePickerRef = useRef<HTMLDivElement>(null);
+  const streamingReasoningRef = useRef("");
   useEffect(() => {
     const state = location.state as { expertKey?: string } | null;
     if (state?.expertKey) {
@@ -210,8 +222,13 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
     return null;
   }, [linkedContext, ideas, opportunities, projects, products, isZh]);
 
-  const experts = useMemo(() => getChatExperts(), []);
-  const activeExpert = useMemo(() => getChatExpertByKey(activeExpertKey), [activeExpertKey]);
+  useEffect(() => {
+    listCustomRoles().then(setCustomRoles).catch(() => {});
+  }, []);
+
+  const customPresets = useMemo(() => customRoles.map(customRoleToPreset), [customRoles]);
+  const experts = useMemo(() => getChatExperts(customPresets), [customPresets]);
+  const activeExpert = useMemo(() => getChatExpertByKey(activeExpertKey, customPresets), [activeExpertKey, customPresets]);
   const activeTopic = getChatTopicByKey(activeTopicKey);
 
   const linkedContextSummary = useMemo(() => {
@@ -319,7 +336,7 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
   }, [isZh, selectedEvents, selectedHealth, selectedProduct, selectedProject]);
 
   const handleShowExpertProfile = (expertKey?: string) => {
-    setExpertProfilePayload({ kind: "expert", expert: getChatExpertByKey(expertKey ?? activeExpertKey) });
+    setExpertProfilePayload({ kind: "expert", expert: getChatExpertByKey(expertKey ?? activeExpertKey, customPresets) });
   };
 
   const handleSend = async (forcedText?: string) => {
@@ -359,15 +376,21 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
       }
       setStreamingContent("");
       setStreamingReasoning("");
+      streamingReasoningRef.current = "";
 
-      const contextBlock = linkedContextSummary
-        ? `\n\n${isZh ? "用户已关联的上下文（请结合此摘要进行提问与归纳）：" : "User-attached context (use for questions and synthesis):"}\n${linkedContextSummary}`
-        : "";
-      const sceneDesc = isZh ? activeTopic.summaryZh : activeTopic.summaryEn;
+      const isBare = activeExpertKey === BARE_EXPERT_KEY;
+      const contextBlock =
+        isBare || !linkedContextSummary
+          ? ""
+          : `\n\n${isZh ? "用户已关联的上下文（请结合此摘要进行提问与归纳）：" : "User-attached context (use for questions and synthesis):"}\n${linkedContextSummary}`;
+      const sceneBlock = isBare
+        ? ""
+        : `\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${isZh ? activeTopic.summaryZh : activeTopic.summaryEn}`;
       const toolsHint = isZh
         ? "\n\n你有能力帮用户保存想法、笔记、机会和项目到本地工作台。当用户提到\"保存\"、\"记录\"、\"记下来\"等意图时，主动调用对应工具。保存成功后告知用户。"
         : "\n\nYou can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, proactively call the corresponding tool.";
-      const systemPrompt = `${isZh ? activeExpert.systemZh : activeExpert.systemEn}\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${sceneDesc}${contextBlock}${toolsHint}`;
+      const noAdviceConstraint = isZh ? SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_ZH : SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_EN;
+      const systemPrompt = `${isZh ? activeExpert.systemZh : activeExpert.systemEn}${sceneBlock}${contextBlock}${toolsHint}${noAdviceConstraint}`;
       const streamId = `chat-studio-${threadId}-${Date.now()}`;
 
       const history = currentMessages.slice(0, -2);
@@ -450,13 +473,15 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
             return;
           }
           if (event.payload.reasoning) {
+            streamingReasoningRef.current += event.payload.reasoning;
             setStreamingReasoning((prev) => prev + event.payload.reasoning);
+          }
+          if (event.payload.event === "done" && event.payload.content != null) {
+            setStreamingContent(event.payload.content);
+            if (event.payload.reasoning != null) streamingReasoningRef.current = event.payload.reasoning;
           }
           if (event.payload.delta) {
             setStreamingContent((prev) => prev + event.payload.delta);
-          }
-          if (event.payload.event === "done" && event.payload.content) {
-            setStreamingContent(event.payload.content);
           }
         },
       );
@@ -472,13 +497,15 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
       });
       unlisten();
 
+      const savedReasoning = streamingReasoningRef.current.trim() || undefined;
+      streamingReasoningRef.current = "";
       setStreamingContent("");
       setStreamingReasoning("");
 
       const finalAssistant: ChatMessage = {
         ...assistantPlaceholder,
         content: responseText || "",
-        reasoningContent: streamingReasoning || undefined,
+        reasoningContent: savedReasoning,
       };
       const nextMessages = [...currentMessages.slice(0, -1), finalAssistant];
       setMessages(nextMessages);
@@ -510,6 +537,7 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
     } catch (err) {
       console.error(err);
       setErrorMsg(err instanceof Error ? err.message : String(err));
+      streamingReasoningRef.current = "";
       setStreamingContent("");
       setStreamingReasoning("");
     } finally {
@@ -627,7 +655,7 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
     }
   };
 
-  const suggestionButtons = chatTopicPresets.slice(0, 4);
+  const suggestionButtons = chatTopicPresets.slice(0, 5);
   const recentThreads = threads.slice(0, 6);
   const recentIdeas = ideas.slice(0, 5);
   const recentCreatives = creatives.slice(0, 5);
@@ -774,7 +802,10 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                     <button
                       key={item.key}
                       className={`scenario-chip ${activeTopicKey === item.key ? "is-active" : ""}`}
-                      onClick={() => setActiveTopicKey(item.key)}
+                      onClick={() => {
+                        setActiveTopicKey(item.key);
+                        setActiveExpertKey(getDefaultExpertKeyForTopic(item.key));
+                      }}
                     >
                       {isZh ? item.titleZh : item.titleEn}
                     </button>
@@ -784,7 +815,7 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                 <div className="chat-home-input-bar">
                   <textarea
                     className="chat-home-input-field"
-                    placeholder={isZh ? activeTopic.placeholderZh : activeTopic.placeholderEn}
+                    placeholder={activeExpertKey === BARE_EXPERT_KEY ? (isZh ? "输入你想说的，直接与 AI 对话…" : "Type your message to chat with AI…") : (isZh ? activeTopic.placeholderZh : activeTopic.placeholderEn)}
                     value={inputVal}
                     onChange={(e) => setInputVal(e.target.value)}
                     onKeyDown={(e) => {
@@ -1065,19 +1096,58 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
         </div>
       ) : (
         <div className="active-chat-container">
-          <header className="active-chat-header">
-            <button className="ghost-btn" onClick={() => setActiveThreadId(null)}>
-              <ArrowLeft size={16} /> {isZh ? "返回首页" : "Home"}
-            </button>
-            <div className="header-actions">
-              <span className="pill">{isZh ? getChatExpertByKey(threads.find((item) => item.id === activeThreadId)?.expertKey || "opc_solo_mentor").titleZh : getChatExpertByKey(threads.find((item) => item.id === activeThreadId)?.expertKey || "opc_solo_mentor").titleEn}</span>
+          <div className="active-chat-scroll">
+            <header className="active-chat-header">
+              <div className="active-chat-header-left">
+                <button type="button" className="ghost-btn" onClick={() => setActiveThreadId(null)} title={isZh ? "返回首页" : "Back to home"}>
+                  <ArrowLeft size={16} />
+                </button>
+                <span className="active-chat-header-title">
+                  {activeThreadId ? (threads.find((t) => t.id === activeThreadId)?.title ?? (isZh ? "首页" : "Chat")) : (isZh ? "首页" : "Chat")}
+                </span>
+              </div>
+              <div className="header-actions">
+              <span className="pill">{isZh ? getChatExpertByKey(threads.find((item) => item.id === activeThreadId)?.expertKey || "opc_solo_mentor", customPresets).titleZh : getChatExpertByKey(threads.find((item) => item.id === activeThreadId)?.expertKey || "opc_solo_mentor", customPresets).titleEn}</span>
               <button type="button" className="chat-studio-expert-info" onClick={() => handleShowExpertProfile(threads.find((item) => item.id === activeThreadId)?.expertKey)}>
                 <Info size={16} />
               </button>
-            </div>
-          </header>
+              <button
+                type="button"
+                className="ghost-btn active-chat-header-action"
+                onClick={() => {
+                  if (!window.confirm(isZh ? "确定开始新会话？当前对话将保留在列表中。" : "Start a new session? Current conversation will remain in the list.")) return;
+                  setActiveThreadId(null);
+                }}
+                title={isZh ? "新建会话" : "New session"}
+              >
+                <MessageSquarePlus size={16} />
+                <span>{isZh ? "新建会话" : "New session"}</span>
+              </button>
+              <button
+                type="button"
+                className="ghost-btn active-chat-header-action"
+                onClick={() => {
+                  if (!activeThreadId) return;
+                  if (!window.confirm(isZh ? "确定删除当前对话？删除后不可恢复。" : "Delete this conversation? This cannot be undone.")) return;
+                  void (async () => {
+                    try {
+                      await deleteChatThread(activeThreadId);
+                      setThreads((c) => c.filter((t) => t.id !== activeThreadId));
+                      setActiveThreadId(null);
+                    } catch (e) {
+                      setErrorMsg(isZh ? `删除失败：${e instanceof Error ? e.message : String(e)}` : `Delete failed: ${e instanceof Error ? e.message : String(e)}`);
+                    }
+                  })();
+                }}
+                title={isZh ? "清理对话" : "Clear conversation"}
+              >
+                <Trash2 size={16} />
+                <span>{isZh ? "清理对话" : "Clear"}</span>
+              </button>
+              </div>
+            </header>
 
-          <div className="chat-list">
+            <div className="chat-list">
             {messages.map((message, index) => {
               const isLastAssistant = index === messages.length - 1 && message.role === "assistant";
               const isStreaming = isLastAssistant && isSending;
@@ -1090,9 +1160,10 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                   <div className={`chat-message-content ${showTypingOnly ? "chat-message-typing" : ""}`}>
                     {message.role === "assistant" && isStreaming ? (
                       <>
-                        <div className="reasoning">
-                          {streamingReasoning || (isZh ? "思考中…" : "Thinking…")}
-                        </div>
+                        <details className="global-chat-reasoning-details" open>
+                          <summary className="global-chat-reasoning-summary">{isZh ? "思考过程" : "Thinking"}</summary>
+                          <pre className="global-chat-reasoning-pre">{streamingReasoning || (isZh ? "思考中…" : "Thinking…")}</pre>
+                        </details>
                         <p>
                           {streamingContent}
                           {isSending ? <span className="persona-chat-caret" /> : null}
@@ -1100,7 +1171,12 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                       </>
                     ) : (
                       <>
-                        {message.role === "assistant" && message.reasoningContent ? <div className="reasoning">{message.reasoningContent}</div> : null}
+                        {message.role === "assistant" && (
+                          <details className="global-chat-reasoning-details">
+                            <summary className="global-chat-reasoning-summary">{isZh ? "思考过程" : "Thinking"}</summary>
+                            <pre className="global-chat-reasoning-pre">{message.reasoningContent?.trim() || (isZh ? "（该回复无思考过程）" : "(No thinking for this reply)")}</pre>
+                          </details>
+                        )}
                         {message.role === "assistant" && message.toolActions && message.toolActions.length > 0 && (
                           <div className="global-chat-tool-actions">
                             {message.toolActions.map((ta, ti) => (
@@ -1147,11 +1223,12 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                 </div>
               );
             })}
-            <div ref={listEndRef} />
+              <div ref={listEndRef} />
+            </div>
           </div>
 
           <div className="chat-input-area">
-            <div className="hero-composer">
+            <div className="hero-composer hero-composer--compact">
               <textarea
                 placeholder={isZh ? "继续提问、追问或记录你的新想法..." : "Continue the conversation..."}
                 value={inputVal}

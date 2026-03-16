@@ -13,6 +13,15 @@ use uuid::Uuid;
 
 type CmdResult<T> = std::result::Result<T, String>;
 
+/// User-Agent sent on LLM API requests for selected providers so upstream/proxy may treat as OpenClaw client (better routing/latency).
+const OPENCLAW_USER_AGENT: &str = "OpenClaw-Agent/1.0 (compatible; OpenAI-API-Client)";
+
+/// Provider IDs that should send OpenClaw-style User-Agent (programming models; currently ByteDance only; extend when adding more).
+fn use_openclaw_user_agent(provider: &str) -> bool {
+    let p = provider.to_lowercase();
+    matches!(p.as_str(), "volcengine" | "byteplus")
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct StorageBootstrap {
@@ -651,6 +660,34 @@ struct UpdateChatThreadInput {
     last_message_preview: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CustomRole {
+    id: String,
+    name: String,
+    system_prompt: String,
+    description: String,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CreateCustomRoleInput {
+    name: String,
+    system_prompt: String,
+    description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateCustomRoleInput {
+    id: String,
+    name: Option<String>,
+    system_prompt: Option<String>,
+    description: Option<String>,
+}
+
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct ModelChatStreamEvent {
@@ -982,6 +1019,15 @@ CREATE TABLE IF NOT EXISTS quick_diagnosis (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   deleted_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS custom_roles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  system_prompt TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ",
     )
@@ -1499,14 +1545,14 @@ async fn run_model_chat_completion(
             payload["temperature"] = json!(temperature);
         }
 
-        let response = client
+        let mut req = client
             .post(endpoint)
-            .bearer_auth(config.api_key)
-            .header("Content-Type", "application/json")
-            .json(&payload)
-            .send()
-            .await
-            .context("failed to call model endpoint")?;
+            .bearer_auth(&config.api_key)
+            .header("Content-Type", "application/json");
+        if use_openclaw_user_agent(&config.provider) {
+            req = req.header("User-Agent", OPENCLAW_USER_AGENT);
+        }
+        let response = req.json(&payload).send().await.context("failed to call model endpoint")?;
 
         let status = response.status();
         let body_text = response
@@ -1538,6 +1584,7 @@ async fn stream_follow_up(
     temperature: Option<f32>,
     stream_id: &str,
     fallback_content: String,
+    use_openclaw_ua: bool,
 ) -> Result<String> {
     let mut payload = json!({
         "model": model_name,
@@ -1547,10 +1594,14 @@ async fn stream_follow_up(
     if let Some(mt) = max_tokens { payload["max_tokens"] = json!(mt); }
     if let Some(t) = temperature { payload["temperature"] = json!(t); }
 
-    let response = client
+    let mut req = client
         .post(endpoint)
         .bearer_auth(api_key)
-        .header("Content-Type", "application/json")
+        .header("Content-Type", "application/json");
+    if use_openclaw_ua {
+        req = req.header("User-Agent", OPENCLAW_USER_AGENT);
+    }
+    let response = req
         .json(&payload)
         .send()
         .await
@@ -1876,14 +1927,14 @@ async fn stream_model_chat_completion(
             payload["tool_choice"] = json!("auto");
         }
 
-        let response = client
+        let mut req = client
             .post(&endpoint)
             .bearer_auth(&config.api_key)
-            .header("Content-Type", "application/json")
-            .json(&payload)
-            .send()
-            .await
-            .context("failed to call model endpoint")?;
+            .header("Content-Type", "application/json");
+        if use_openclaw_user_agent(&config.provider) {
+            req = req.header("User-Agent", OPENCLAW_USER_AGENT);
+        }
+        let response = req.json(&payload).send().await.context("failed to call model endpoint")?;
 
         let status = response.status();
         if !status.is_success() {
@@ -2300,7 +2351,8 @@ async fn stream_model_chat_completion(
             }
 
             full_content = stream_follow_up(&app, &client, &endpoint, &config.api_key, &config.model_name,
-                follow_up_messages, input.max_tokens, input.temperature, &stream_id, full_content).await?;
+                follow_up_messages, input.max_tokens, input.temperature, &stream_id, full_content,
+                use_openclaw_user_agent(&config.provider)).await?;
         }
 
         app.emit(
@@ -2418,6 +2470,7 @@ async fn confirm_chat_tools(
         let content = stream_follow_up(
             &app, &client, &endpoint, &config.api_key, &config.model_name,
             messages, input.max_tokens, input.temperature, &stream_id, String::new(),
+            use_openclaw_user_agent(&config.provider),
         ).await?;
 
         app.emit("model-chat-stream", ModelChatStreamEvent {
@@ -2654,6 +2707,123 @@ WHERE id = ?1
                 params![id, next_status],
             )?;
         }
+        Ok(())
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn list_custom_roles(app: tauri::AppHandle) -> CmdResult<Vec<CustomRole>> {
+    (|| -> Result<Vec<CustomRole>> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let mut stmt = conn.prepare(
+            "
+SELECT id, name, system_prompt, description, created_at, updated_at
+FROM custom_roles
+ORDER BY updated_at DESC
+",
+        )?;
+        let mut rows = stmt.query([])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(CustomRole {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                system_prompt: row.get(2)?,
+                description: row.get(3)?,
+                created_at: row.get(4)?,
+                updated_at: row.get(5)?,
+            });
+        }
+        Ok(items)
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn create_custom_role(app: tauri::AppHandle, input: CreateCustomRoleInput) -> CmdResult<CustomRole> {
+    (|| -> Result<CustomRole> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        let id = Uuid::new_v4().to_string();
+        conn.execute(
+            "
+INSERT INTO custom_roles (id, name, system_prompt, description)
+VALUES (?1, ?2, ?3, ?4)
+",
+            params![
+                id,
+                input.name.trim(),
+                input.system_prompt.trim(),
+                input.description.as_deref().unwrap_or("").trim(),
+            ],
+        )?;
+        conn.query_row(
+            "SELECT id, name, system_prompt, description, created_at, updated_at FROM custom_roles WHERE id = ?1",
+            [id.as_str()],
+            |row| {
+                Ok(CustomRole {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    system_prompt: row.get(2)?,
+                    description: row.get(3)?,
+                    created_at: row.get(4)?,
+                    updated_at: row.get(5)?,
+                })
+            },
+        )
+        .context("failed to read created custom role")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn update_custom_role(app: tauri::AppHandle, input: UpdateCustomRoleInput) -> CmdResult<CustomRole> {
+    (|| -> Result<CustomRole> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute(
+            "
+UPDATE custom_roles
+SET name = COALESCE(?2, name),
+    system_prompt = COALESCE(?3, system_prompt),
+    description = COALESCE(?4, description),
+    updated_at = CURRENT_TIMESTAMP
+WHERE id = ?1
+",
+            params![
+                input.id,
+                input.name.as_deref(),
+                input.system_prompt.as_deref(),
+                input.description.as_deref(),
+            ],
+        )?;
+        conn.query_row(
+            "SELECT id, name, system_prompt, description, created_at, updated_at FROM custom_roles WHERE id = ?1",
+            [input.id.as_str()],
+            |row| {
+                Ok(CustomRole {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    system_prompt: row.get(2)?,
+                    description: row.get(3)?,
+                    created_at: row.get(4)?,
+                    updated_at: row.get(5)?,
+                })
+            },
+        )
+        .context("failed to read updated custom role")
+    })()
+    .map_err(|err| err.to_string())
+}
+
+#[tauri::command]
+fn delete_custom_role(app: tauri::AppHandle, id: String) -> CmdResult<()> {
+    (|| -> Result<()> {
+        let conn = open_db(&app)?;
+        ensure_schema(&conn)?;
+        conn.execute("DELETE FROM custom_roles WHERE id = ?1", [id.as_str()])?;
         Ok(())
     })()
     .map_err(|err| err.to_string())
@@ -4858,6 +5028,10 @@ pub fn run() {
             create_chat_thread,
             update_chat_thread,
             delete_chat_thread,
+            list_custom_roles,
+            create_custom_role,
+            update_custom_role,
+            delete_custom_role,
             list_idea_items,
             create_idea_item,
             update_idea_item,

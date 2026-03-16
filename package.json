@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "open-app": "tauri build && open \"src-tauri/target/release/bundle/macos/OpSeeky Desktop.app\"",
+    "dock-refresh": "killall Dock"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

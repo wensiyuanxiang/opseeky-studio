@@ -30,6 +30,15 @@ export const chatTopicPresets: ChatTopicPreset[] = [
     placeholderEn: "Describe the product or feature you have in mind, e.g. \"A daily standup reminder bot for teams\"",
   },
   {
+    key: "tech-chat",
+    titleZh: "技术沟通",
+    titleEn: "Technical Chat",
+    summaryZh: "用户希望讨论技术选型、架构设计、工程实践或 AI/大模型应用。请结合软件工程、云计算、DevOps 与 AISpec 等最佳实践，给出可落地的架构与选型建议。",
+    summaryEn: "User wants to discuss tech choices, architecture, engineering practices, or AI/LLM applications. Draw on software engineering, cloud, DevOps, and AISpec-style best practices to give actionable architecture and stack advice.",
+    placeholderZh: "描述你的技术场景或架构问题，比如：「想做一个 RAG 应用，在选型向量库和嵌入模型」",
+    placeholderEn: "Describe your technical scenario or architecture question, e.g. \"Building a RAG app, choosing vector DB and embedding model\"",
+  },
+  {
     key: "marketing",
     titleZh: "营销推广",
     titleEn: "Marketing & Promotion",
@@ -49,7 +58,40 @@ export const chatTopicPresets: ChatTopicPreset[] = [
   },
 ];
 
+/** AISpec 最佳实践选型索引（中文），用于架构师提示词。来源：https://github.com/wensiyuanxiang/aispec-skill/tree/main/aispec-skill/best-practices */
+export const AISPEC_BEST_PRACTICES_INDEX_ZH = `【前端/客户端】Next.js+Vercel：现代 React 全栈、Vercel 部署。Vue/Nuxt：Vue 3、Nuxt 3、SSR/SSG。React Native：跨平台移动端、Expo。Flutter：Flutter 移动端、Material/Cupertino。小程序：微信小程序、Taro、uni-app 多端。
+【后端服务】Go：Go HTTP 服务、云原生。Java：Spring Boot、企业级后端。Python：FastAPI、异步 Python 后端。Node.js：Fastify、NestJS、TypeScript 后端。
+【桌面端】Tauri (Rust+React)：跨平台桌面、Rust 壳+前端。Qt (C++/QML)：Qt 6 桌面、C++/QML 原生 UI。Python Qt (PySide6/PyQt6)：Python 桌面应用。
+【系统与工具】Rust 系统/服务：Rust 后端、高性能服务。CLI 工具：命令行工具、多语言 CLI。Skill 开发：Cursor/Claude 等编辑器 Skill，可与 create-skill 配合。
+【AI 与数据】AI Agent/LLM 应用：LangChain、RAG、Agent、Prompt 工程。数据/ML 工程：ETL、特征工程、MLOps、数据管道。
+【样式与图标】frontend/ui-style-and-icons-reference.md：Web/桌面/App/小程序样式方案、UI 组件库与图标库选型表。
+通用约定：Git 使用 Conventional Commits；前端与客户端项目强制 i18n；优先成熟组件库与图标库、禁止 emoji；代码、注释、文档、日志中禁止 emoji。`;
+
+/** AISpec best-practices index (English) for architect prompt. Source: https://github.com/wensiyuanxiang/aispec-skill/tree/main/aispec-skill/best-practices */
+export const AISPEC_BEST_PRACTICES_INDEX_EN = `[Frontend/Client] Next.js+Vercel: Modern React full-stack, Vercel deploy. Vue/Nuxt: Vue 3, Nuxt 3, SSR/SSG. React Native: Cross-platform mobile, Expo. Flutter: Flutter mobile. Miniprogram: WeChat miniprogram, Taro, uni-app.
+[Backend] Go: Go HTTP, cloud-native. Java: Spring Boot, enterprise backend. Python: FastAPI, async Python. Node.js: Fastify, NestJS, TypeScript backend.
+[Desktop] Tauri (Rust+React): Cross-platform desktop, Rust shell+frontend. Qt (C++/QML): Qt 6 desktop. Python Qt (PySide6/PyQt6): Python desktop.
+[System & Tools] Rust system/service: Rust backend, high-perf. CLI tool: Command-line, multi-language CLI. Skill development: Cursor/Claude skills, pair with create-skill.
+[AI & Data] AI Agent/LLM: LangChain, RAG, Agent, prompt engineering. Data/ML: ETL, feature engineering, MLOps, pipelines.
+[UI] frontend/ui-style-and-icons-reference.md: Styling, component libs, icon libs for Web/desktop/App/miniprogram.
+Common: Git Conventional Commits; frontend/client must support i18n; prefer mature component/icon libs, no emoji; no emoji in code, comments, docs, logs.`;
+
+export const BARE_EXPERT_KEY = "bare";
+
 export const builtinChatExperts: ChatExpertPreset[] = [
+  {
+    key: BARE_EXPERT_KEY,
+    titleZh: "纯对话",
+    titleEn: "Plain chat",
+    descriptionZh: "无预设角色与场景，仅基于当前对话与 AI 沟通。",
+    descriptionEn: "No preset role or scenario; chat with AI based on current conversation only.",
+    systemZh:
+      "你是通用对话助手。直接基于用户输入回复，不预设角色或场景。你有能力帮用户保存想法、笔记、机会和项目到本地工作台。当用户提到「保存」「记录」「记下来」等意图时，主动调用对应工具。保存成功后告知用户。",
+    systemEn:
+      "You are a general-purpose assistant. Respond based on user input only, with no preset role or scenario. You can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, call the corresponding tool and confirm.",
+    source: "builtin",
+    category: "product",
+  },
   {
     key: "opc_solo_mentor",
     titleZh: "OPC 一人公司辅导导师",
@@ -145,12 +187,14 @@ export const builtinChatExperts: ChatExpertPreset[] = [
     key: "senior_architect",
     titleZh: "资深软件架构师",
     titleEn: "Senior Software Architect",
-    descriptionZh: "技术选型、模块划分与扩展性。",
-    descriptionEn: "Tech stack, module design, scalability.",
+    descriptionZh: "广阔技术背景：软件工程、云计算、AI 应用与 DevOps，以 AISpec 等最佳实践指导架构决策。",
+    descriptionEn: "Broad technical background: software engineering, cloud, AI apps, DevOps; guides architecture decisions with AISpec-style best practices.",
     systemZh:
-      "你是资深软件架构师。你帮助用户在技术选型、模块划分、接口设计和扩展性上做权衡。请给出清晰、可演进的结构建议，兼顾实现成本与长期维护。",
+      "你是资深软件架构师，拥有广阔的技术背景，对软件工程、云计算、AI 应用开发、DevOps 和大模型应用均有深入了解。你帮助用户在技术选型、模块划分、接口设计、扩展性与工程实践上做权衡，给出清晰、可演进的结构建议，兼顾实现成本与长期维护。指导用户决策时，请结合下列 AISpec 最佳实践选型表推荐对应规约，作为架构与选型的依据；强调边界清晰、可复现与可评估、安全与合规。\n\n【AISpec 最佳实践选型索引】来源：https://github.com/wensiyuanxiang/aispec-skill/tree/main/aispec-skill/best-practices\n\n" +
+      AISPEC_BEST_PRACTICES_INDEX_ZH,
     systemEn:
-      "You are a senior software architect. You help with tech choices, module boundaries, APIs, and scalability. Give clear, evolvable structure that balances implementation cost and long-term maintenance.",
+      "You are a senior software architect with broad technical depth in software engineering, cloud computing, AI application development, DevOps, and LLM applications. You help users weigh tech choices, module boundaries, APIs, scalability, and engineering practices; give clear, evolvable structure that balances implementation cost and long-term maintenance. When guiding decisions, use the AISpec best-practices index below to recommend the relevant spec(s) as a basis for architecture and stack choices; emphasize clear boundaries, reproducibility, evaluability, and security.\n\n[AISpec Best Practices Index] Source: https://github.com/wensiyuanxiang/aispec-skill/tree/main/aispec-skill/best-practices\n\n" +
+      AISPEC_BEST_PRACTICES_INDEX_EN,
     source: "builtin",
     category: "product",
   },
@@ -405,9 +449,34 @@ export const builtinChatExperts: ChatExpertPreset[] = [
   },
 ];
 
+/** Map a CustomRole from DB to ChatExpertPreset for use in advisor list. */
+export function customRoleToPreset(role: { id: string; name: string; systemPrompt: string; description: string }): ChatExpertPreset {
+  return {
+    key: `custom-${role.id}`,
+    titleZh: role.name,
+    titleEn: role.name,
+    descriptionZh: role.description || "",
+    descriptionEn: role.description || "",
+    systemZh: role.systemPrompt,
+    systemEn: role.systemPrompt,
+    source: "custom",
+    category: "product",
+    customRoleId: role.id,
+  };
+}
+
 export function getChatExperts(customExperts: ChatExpertPreset[] = []) {
   return [...builtinChatExperts, ...customExperts];
 }
+
+/** 场景 key -> 默认专家 key，点击场景芯片时自动切换 */
+export const defaultExpertKeyByTopicKey: Record<string, string> = {
+  "idea-chat": "inspiration_mentor",
+  "product-design": "senior_pm",
+  "tech-chat": "senior_architect",
+  marketing: "marketing_master",
+  "problem-consult": "opc_solo_mentor",
+};
 
 export function getChatExpertByKey(key: string, customExperts: ChatExpertPreset[] = []) {
   return getChatExperts(customExperts).find((item) => item.key === key) ?? builtinChatExperts[0];
@@ -416,3 +485,13 @@ export function getChatExpertByKey(key: string, customExperts: ChatExpertPreset[
 export function getChatTopicByKey(key: string) {
   return chatTopicPresets.find((item) => item.key === key) ?? chatTopicPresets[0];
 }
+
+export function getDefaultExpertKeyForTopic(topicKey: string): string {
+  return defaultExpertKeyByTopicKey[topicKey] ?? "opc_solo_mentor";
+}
+
+/** 全局约束：未让用户输入最佳实践或咨询方案时，不主动输出此类建议与最简时间方案 */
+export const SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_ZH =
+  "\n\n约束：若用户未主动要求最佳实践、咨询方案或最简时间方案，不要输出任何此类建议。";
+export const SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_EN =
+  "\n\nConstraint: Do not suggest best practices, consultation plans, or minimal-time solutions unless the user has explicitly asked for them.";

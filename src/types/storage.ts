@@ -127,6 +127,28 @@ export type UpdateChatThreadInput = {
   lastMessagePreview?: string;
 };
 
+export type CustomRole = {
+  id: string;
+  name: string;
+  systemPrompt: string;
+  description: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CreateCustomRoleInput = {
+  name: string;
+  systemPrompt: string;
+  description?: string;
+};
+
+export type UpdateCustomRoleInput = {
+  id: string;
+  name?: string;
+  systemPrompt?: string;
+  description?: string;
+};
+
 export type IdeaItem = {
   id: string;
   title: string;

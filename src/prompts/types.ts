@@ -32,7 +32,9 @@ export type ChatExpertPreset = {
   descriptionEn: string;
   systemZh: string;
   systemEn: string;
-  source: "builtin" | "marketplace";
+  source: "builtin" | "marketplace" | "custom";
   category: ExpertCategoryKey;
   pinned?: boolean;
+  /** When source is "custom", the DB id for edit/delete. */
+  customRoleId?: string;
 };

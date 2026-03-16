@@ -1,5 +1,5 @@
 import { PropsWithChildren, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Settings2, Bot, Bell, User, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Settings2, Bot, Bell, User } from "lucide-react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import clsx from "clsx";
 
