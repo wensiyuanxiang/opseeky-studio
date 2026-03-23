@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 
+import { ChatMarkdownContent, ChatMessageMarkdownBlock } from "../components/chat-markdown";
 import { RoleProfileModal, type RoleProfileModalPayload } from "../components/role-profile-modal";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
 import {
@@ -52,6 +53,7 @@ import {
   getChatExperts,
   getChatTopicByKey,
   getDefaultExpertKeyForTopic,
+  shouldAppendChatTopicScenario,
   SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_EN,
   SYSTEM_CONSTRAINT_NO_UNREQUESTED_ADVICE_ZH,
 } from "../prompts/experts";
@@ -383,9 +385,10 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
         isBare || !linkedContextSummary
           ? ""
           : `\n\n${isZh ? "用户已关联的上下文（请结合此摘要进行提问与归纳）：" : "User-attached context (use for questions and synthesis):"}\n${linkedContextSummary}`;
-      const sceneBlock = isBare
-        ? ""
-        : `\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${isZh ? activeTopic.summaryZh : activeTopic.summaryEn}`;
+      const sceneBlock =
+        isBare || !shouldAppendChatTopicScenario(activeExpert)
+          ? ""
+          : `\n\n${isZh ? "当前对话场景：" : "Current conversation scenario:"} ${isZh ? activeTopic.titleZh : activeTopic.titleEn}。${isZh ? activeTopic.summaryZh : activeTopic.summaryEn}`;
       const toolsHint = isZh
         ? "\n\n你有能力帮用户保存想法、笔记、机会和项目到本地工作台。当用户提到\"保存\"、\"记录\"、\"记下来\"等意图时，主动调用对应工具。保存成功后告知用户。"
         : "\n\nYou can save ideas, notes, opportunities and projects to the user's local workspace. When they ask to save/record something, proactively call the corresponding tool.";
@@ -1164,10 +1167,10 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                           <summary className="global-chat-reasoning-summary">{isZh ? "思考过程" : "Thinking"}</summary>
                           <pre className="global-chat-reasoning-pre">{streamingReasoning || (isZh ? "思考中…" : "Thinking…")}</pre>
                         </details>
-                        <p>
-                          {streamingContent}
+                        <div className="chat-md-stream-wrap">
+                          <ChatMarkdownContent content={streamingContent} />
                           {isSending ? <span className="persona-chat-caret" /> : null}
-                        </p>
+                        </div>
                       </>
                     ) : (
                       <>
@@ -1216,7 +1219,7 @@ export function ChatStudioView({ isZh }: ChatStudioProps) {
                             </div>
                           </div>
                         )}
-                        <p>{message.content}</p>
+                        <ChatMessageMarkdownBlock content={message.content} isZh={isZh} showCopyMd />
                       </>
                     )}
                   </div>

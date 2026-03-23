@@ -57,6 +57,47 @@ function parseArray(jsonText: string | null): Array<Record<string, unknown>> {
   return [];
 }
 
+function truncatePreview(text: string, maxLen: number): string {
+  const t = text.replace(/\s+/g, " ").trim();
+  if (t.length <= maxLen) return t;
+  return `${t.slice(0, maxLen - 1)}…`;
+}
+
+function diagnosisHistoryMeta(item: QuickDiagnosis, isZh: boolean) {
+  const report = parseObject(item.reportJson);
+  const hasReport = Boolean(report);
+  const preliminary = parseObject(item.preliminaryJson);
+  const questions = parseArray(item.questionsJson);
+  const awaitingAnswers = !hasReport && Boolean(preliminary) && questions.length > 0;
+  const oneLiner = hasReport ? safeString(report?.one_liner) : "";
+  const verdictFromReport = hasReport ? safeString(report?.verdict) : "";
+  const verdict = (item.verdict || verdictFromReport).trim();
+
+  let statusLabel: string;
+  let statusClass: string;
+  if (hasReport) {
+    statusLabel = isZh ? "已完成" : "Completed";
+    statusClass = "quick-history-status--done";
+  } else if (awaitingAnswers) {
+    statusLabel = isZh ? "待作答" : "Needs answers";
+    statusClass = "quick-history-status--progress";
+  } else {
+    statusLabel = isZh ? "未开始分析" : "Not analyzed";
+    statusClass = "quick-history-status--draft";
+  }
+
+  const primaryLine =
+    oneLiner ||
+    (preliminary && safeString((preliminary as Record<string, unknown>).idea_summary)) ||
+    (preliminary && safeString((preliminary as Record<string, unknown>).summary)) ||
+    "";
+  const subtitle = primaryLine
+    ? truncatePreview(primaryLine, isZh ? 160 : 200)
+    : truncatePreview(item.rawInput, isZh ? 120 : 140);
+
+  return { statusLabel, statusClass, subtitle, verdict, hasReport, score: item.score };
+}
+
 function buildReportSummary(report: Report, isZh: boolean) {
   const parts: string[] = [];
   if (report.idea_title) parts.push(`${isZh ? "想法标题" : "Idea"}: ${safeString(report.idea_title)}`);
@@ -457,26 +498,46 @@ export function QuickAnalysisView({ isZh }: { isZh: boolean }) {
       <section className="panel">
         <header className="panel-header">
           <h2>{isZh ? "快速诊断历史" : "Quick History"}</h2>
-          <p>{isZh ? `最近 ${histories.length} 条记录` : `${histories.length} recent diagnosis records`}</p>
+          <p>
+            {isZh
+              ? `最近 ${histories.length} 条；摘要来自报告一句话或原始想法节选。`
+              : `${histories.length} recent records; preview uses report one-liner or idea excerpt.`}
+          </p>
         </header>
-        <div className="card-grid">
-          {histories.map((item) => (
-            <article className="workspace-card" key={item.id}>
-              <div className="workspace-card-head">
-                <h3>{item.title || (isZh ? "未命名诊断" : "Untitled diagnosis")}</h3>
-                <span className="small-tag">
-                  {item.score != null ? `${item.score}/10` : isZh ? "待生成" : "Pending"}
-                </span>
-              </div>
-              <p className="workspace-card-body">{item.rawInput}</p>
-              <div className="workspace-card-foot">
-                <span>{new Date(item.updatedAt).toLocaleString(isZh ? "zh-CN" : "en-US")}</span>
-                <button type="button" onClick={() => restoreDiagnosis(item.id)}>
-                  {isZh ? "查看" : "Open"}
-                </button>
-              </div>
-            </article>
-          ))}
+        <div className="quick-history-list">
+          {histories.length === 0 ? (
+            <p className="quick-history-empty">
+              {isZh ? "暂无历史。完成一次诊断后会显示在这里。" : "No history yet. Completed runs appear here."}
+            </p>
+          ) : null}
+          {histories.map((item) => {
+            const meta = diagnosisHistoryMeta(item, isZh);
+            return (
+              <article className="quick-history-card" key={item.id}>
+                <div className="quick-history-card-top">
+                  <h3 className="quick-history-title">{item.title || (isZh ? "未命名诊断" : "Untitled diagnosis")}</h3>
+                  <span className={`quick-history-status ${meta.statusClass}`}>{meta.statusLabel}</span>
+                </div>
+                <div className="quick-history-meta">
+                  {meta.score != null ? (
+                    <span className="quick-history-pill quick-history-pill--score">{meta.score}/10</span>
+                  ) : null}
+                  {meta.verdict ? (
+                    <span className="quick-history-pill quick-history-pill--verdict">{meta.verdict}</span>
+                  ) : null}
+                  <time className="quick-history-time" dateTime={item.updatedAt}>
+                    {new Date(item.updatedAt).toLocaleString(isZh ? "zh-CN" : "en-US")}
+                  </time>
+                </div>
+                <p className="quick-history-preview">{meta.subtitle}</p>
+                <div className="quick-history-actions">
+                  <button type="button" className="btn btn-secondary" onClick={() => restoreDiagnosis(item.id)}>
+                    {meta.hasReport ? (isZh ? "打开报告" : "Open report") : isZh ? "继续" : "Continue"}
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
     </div>
@@ -490,16 +551,40 @@ function PreliminaryCard({ analysis, isZh }: { analysis: PreliminaryAnalysis; is
   const painPoint = analysis.pain_point as Record<string, unknown> | undefined;
 
   return (
-    <article className="quick-preliminary-card">
-      <header>
+    <article className="quick-preliminary-card" aria-label={isZh ? "第一阶段初步分析" : "Phase 1 preliminary analysis"}>
+      <header className="quick-preliminary-card__head">
         <h3>{title || (isZh ? "初步判断" : "Preliminary Analysis")}</h3>
-        {score != null ? <span>{safeString(score)}/10</span> : null}
+        {score != null ? (
+          <span className="quick-preliminary-score">{safeString(score)}/10</span>
+        ) : null}
       </header>
-      <p>{isZh ? "目标用户清晰度" : "Target specificity"}: {safeString(targetUser?.specificity || "unknown")}</p>
-      <p>
-        {isZh ? "痛点强度" : "Pain profile"}: {isZh ? "身份" : "Identity"} {safeString(painPoint?.identity)} · {isZh ? "紧迫" : "Urgency"} {safeString(painPoint?.urgency)} · {isZh ? "风险" : "Risk"}{" "}
-        {safeString(painPoint?.risk)} · {isZh ? "频次" : "Recurrence"} {safeString(painPoint?.recurrence)}
-      </p>
+      <div className="quick-preliminary-grid">
+        <div className="quick-preliminary-metric">
+          <span className="quick-preliminary-metric__label">{isZh ? "目标用户清晰度" : "Target specificity"}</span>
+          <span className="quick-preliminary-metric__value">{safeString(targetUser?.specificity || "—")}</span>
+        </div>
+        <div className="quick-preliminary-metric quick-preliminary-metric--wide">
+          <span className="quick-preliminary-metric__label">{isZh ? "痛点画像" : "Pain profile"}</span>
+          <ul className="quick-preliminary-dims">
+            <li>
+              <span>{isZh ? "身份" : "Identity"}</span>
+              <strong>{safeString(painPoint?.identity) || "—"}</strong>
+            </li>
+            <li>
+              <span>{isZh ? "紧迫" : "Urgency"}</span>
+              <strong>{safeString(painPoint?.urgency) || "—"}</strong>
+            </li>
+            <li>
+              <span>{isZh ? "风险" : "Risk"}</span>
+              <strong>{safeString(painPoint?.risk) || "—"}</strong>
+            </li>
+            <li>
+              <span>{isZh ? "频次" : "Recurrence"}</span>
+              <strong>{safeString(painPoint?.recurrence) || "—"}</strong>
+            </li>
+          </ul>
+        </div>
+      </div>
     </article>
   );
 }
@@ -529,15 +614,25 @@ function QuestionRenderer({
         const selected = answers[qid] ?? [];
         const multi = question.type === "multi_choice";
         const hasOther = selected.includes("other");
+        const inputName = `quick-diagnosis-q-${qid}`;
         return (
           <article className="quick-question-card" key={qid}>
-            <header>
-              <h4>
-                Q{index + 1}. {safeString(question.question)}
-              </h4>
-              {question.required !== false ? <span>*</span> : null}
+            <header className="quick-question-card__head">
+              <span className="quick-question-card__index">{isZh ? `第 ${index + 1} 题` : `Q${index + 1}`}</span>
+              <div className="quick-question-card__titles">
+                <h4>{safeString(question.question)}</h4>
+                {question.required !== false ? (
+                  <span className="quick-question-required" title={isZh ? "必答" : "Required"}>
+                    {isZh ? "必答" : "Required"}
+                  </span>
+                ) : (
+                  <span className="quick-question-optional">{isZh ? "选答" : "Optional"}</span>
+                )}
+              </div>
             </header>
-            <p>{safeString(question.why)}</p>
+            {safeString(question.why) ? (
+              <p className="quick-question-why">{safeString(question.why)}</p>
+            ) : null}
             <div className="quick-option-list">
               {options.map((opt) => {
                 const id = String(opt.id);
@@ -545,6 +640,7 @@ function QuestionRenderer({
                 return (
                   <label className={`quick-option ${active ? "is-active" : ""}`} key={id}>
                     <input
+                      name={multi ? undefined : inputName}
                       type={multi ? "checkbox" : "radio"}
                       checked={active}
                       onChange={(event) => {
@@ -564,6 +660,7 @@ function QuestionRenderer({
               })}
               <label className={`quick-option ${hasOther ? "is-active" : ""}`}>
                 <input
+                  name={multi ? undefined : inputName}
                   type={multi ? "checkbox" : "radio"}
                   checked={hasOther}
                   onChange={(event) => {

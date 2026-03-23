@@ -4,6 +4,7 @@ import { getToolLabel } from "../data/chat-tools";
 import { useGlobalChat } from "../contexts/global-chat-context";
 import { getChatExperts, getChatExpertByKey } from "../prompts/experts";
 import { getPersonaInterviewPrompts } from "../data/persona-interview-prompts";
+import { ChatMarkdownContent, ChatMessageMarkdownBlock } from "./chat-markdown";
 import { RoleProfileModal, type RoleProfileModalPayload } from "./role-profile-modal";
 import { getOpportunitySession } from "../lib/storage-api";
 import { parsePersonaFromStep3 } from "../lib/persona-chat";
@@ -318,7 +319,12 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                       </div>
                       <div className="global-chat-msg-bubble-wrap">
                         <span className="global-chat-msg-label">{isPersonaMode && selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
-                        <span className="global-chat-msg-content">{advisorStreaming}<span className="persona-chat-caret" /></span>
+                        <div className="global-chat-msg-content">
+                          <div className="chat-md-stream-wrap">
+                            <ChatMarkdownContent content={advisorStreaming} />
+                            <span className="persona-chat-caret" />
+                          </div>
+                        </div>
                       </div>
                     </div>
                   );
@@ -393,7 +399,9 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                           <pre className="global-chat-reasoning-pre">{m.reasoning?.trim() || (isZh ? "（该回复无思考过程）" : "(No thinking for this reply)")}</pre>
                         </details>
                       )}
-                      <span className="global-chat-msg-content">{m.content}</span>
+                      <div className="global-chat-msg-content">
+                        <ChatMessageMarkdownBlock content={m.content} isZh={isZh} showCopyMd />
+                      </div>
                     </div>
                   </div>
                 );
@@ -405,7 +413,12 @@ export function GlobalChatPanel({ isZh, onClose }: GlobalChatPanelProps) {
                   </div>
                   <div className="global-chat-msg-bubble-wrap">
                     <span className="global-chat-msg-label">{selectedRole?.type === "persona" ? selectedRole.name : "AI"}</span>
-                    <span className="global-chat-msg-content">{personaStreaming}<span className="persona-chat-caret" /></span>
+                    <div className="global-chat-msg-content">
+                      <div className="chat-md-stream-wrap">
+                        <ChatMarkdownContent content={personaStreaming} />
+                        <span className="persona-chat-caret" />
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}

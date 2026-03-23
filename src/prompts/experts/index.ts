@@ -449,6 +449,17 @@ export const builtinChatExperts: ChatExpertPreset[] = [
   },
 ];
 
+/**
+ * Whether to append the chat-home topic chip text (idea-chat, tech-chat, etc.) after the expert system prompt.
+ * Custom roles and domain/life advisors (health, fitness, etc.) must not get a second "job description" that
+ * overrides or fights the persona (e.g. child health advisor + "想法沟通" coaching text).
+ */
+export function shouldAppendChatTopicScenario(expert: ChatExpertPreset): boolean {
+  if (expert.source === "custom") return false;
+  if (expert.category === "life") return false;
+  return true;
+}
+
 /** Map a CustomRole from DB to ChatExpertPreset for use in advisor list. */
 export function customRoleToPreset(role: { id: string; name: string; systemPrompt: string; description: string }): ChatExpertPreset {
   return {
@@ -466,7 +477,8 @@ export function customRoleToPreset(role: { id: string; name: string; systemPromp
 }
 
 export function getChatExperts(customExperts: ChatExpertPreset[] = []) {
-  return [...builtinChatExperts, ...customExperts];
+  // Custom advisors first so they stay visible after save (long builtin list).
+  return [...customExperts, ...builtinChatExperts];
 }
 
 /** 场景 key -> 默认专家 key，点击场景芯片时自动切换 */

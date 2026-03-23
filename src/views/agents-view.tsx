@@ -28,39 +28,36 @@ export function AgentsView({ isZh }: AgentsViewProps) {
   const { setOpen, selectRole } = useGlobalChat();
 
   const handleCustomRoleSave = async (payload: { id?: string; name: string; systemPrompt: string; description: string }) => {
-    try {
-      if (payload.id) {
-        const updated = await updateCustomRole({
-          id: payload.id,
-          name: payload.name,
-          systemPrompt: payload.systemPrompt,
-          description: payload.description,
-        });
-        setCustomRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-      } else {
-        const created = await createCustomRole({
-          name: payload.name,
-          systemPrompt: payload.systemPrompt,
-          description: payload.description,
-        });
-        setCustomRoles((prev) => [created, ...prev]);
-      }
-    } catch (_) {
-      /* ignore */
+    if (payload.id) {
+      const updated = await updateCustomRole({
+        id: payload.id,
+        name: payload.name,
+        systemPrompt: payload.systemPrompt,
+        description: payload.description,
+      });
+      setCustomRoles((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    } else {
+      const created = await createCustomRole({
+        name: payload.name,
+        systemPrompt: payload.systemPrompt,
+        description: payload.description,
+      });
+      setCustomRoles((prev) => [created, ...prev]);
     }
   };
 
   const handleCustomRoleDelete = async (id: string) => {
-    try {
-      await deleteCustomRole(id);
-      setCustomRoles((prev) => prev.filter((r) => r.id !== id));
-    } catch (_) {
-      /* ignore */
-    }
+    await deleteCustomRole(id);
+    setCustomRoles((prev) => prev.filter((r) => r.id !== id));
   };
 
   const filtered = useMemo(() => {
-    let list = category === "all" ? experts : experts.filter((ex) => ex.category === category);
+    const customOnly = experts.filter((ex) => ex.source === "custom");
+    const builtIn = experts.filter((ex) => ex.source !== "custom");
+    let list =
+      category === "all"
+        ? experts
+        : [...customOnly, ...builtIn.filter((ex) => ex.category === category)];
     const q = search.trim().toLowerCase();
     if (q) {
       list = list.filter(

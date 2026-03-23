@@ -10,14 +10,18 @@ type CustomRoleModalProps = {
   isZh: boolean;
   payload: CustomRoleModalPayload | null;
   onClose: () => void;
-  onSave: (payload: { id?: string; name: string; systemPrompt: string; description: string }) => void;
-  onDelete?: (id: string) => void;
+  onSave: (payload: { id?: string; name: string; systemPrompt: string; description: string }) => void | Promise<void>;
+  onDelete?: (id: string) => void | Promise<void>;
 };
 
 export function CustomRoleModal({ isZh, payload, onClose, onSave, onDelete }: CustomRoleModalProps) {
   const [name, setName] = useState("");
   const [systemPrompt, setSystemPrompt] = useState("");
   const [description, setDescription] = useState("");
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** In-app confirm; avoid window.confirm (often broken or invisible in Tauri webviews). */
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -37,6 +41,9 @@ export function CustomRoleModal({ isZh, payload, onClose, onSave, onDelete }: Cu
       setSystemPrompt("");
       setDescription("");
     }
+    setSaveError(null);
+    setSaving(false);
+    setDeleteConfirm(false);
   }, [payload]);
 
   const visible = payload !== null;
@@ -47,24 +54,56 @@ export function CustomRoleModal({ isZh, payload, onClose, onSave, onDelete }: Cu
     ? (isZh ? "编辑角色" : "Edit role")
     : (isZh ? "添加角色" : "Add role");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const n = name.trim();
     const p = systemPrompt.trim();
     if (!n) return;
-    if (isEdit && payload.kind === "edit") {
-      onSave({ id: payload.role.id, name: n, systemPrompt: p, description: description.trim() });
-    } else {
-      onSave({ name: n, systemPrompt: p, description: description.trim() });
+    setSaveError(null);
+    setSaving(true);
+    try {
+      if (isEdit && payload.kind === "edit") {
+        await Promise.resolve(onSave({ id: payload.role.id, name: n, systemPrompt: p, description: description.trim() }));
+      } else {
+        await Promise.resolve(onSave({ name: n, systemPrompt: p, description: description.trim() }));
+      }
+      onClose();
+    } catch (err) {
+      const msg =
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : isZh
+              ? "保存失败，请重试。"
+              : "Save failed. Please try again.";
+      setSaveError(msg);
+    } finally {
+      setSaving(false);
     }
-    onClose();
   };
 
-  const handleDelete = () => {
+  const executeDelete = async () => {
     if (!isEdit || payload.kind !== "edit" || !onDelete) return;
-    if (!window.confirm(isZh ? "确定删除该角色？此操作不可恢复。" : "Delete this role? This cannot be undone.")) return;
-    onDelete(payload.role.id);
-    onClose();
+    setSaveError(null);
+    setSaving(true);
+    try {
+      await Promise.resolve(onDelete(payload.role.id));
+      setDeleteConfirm(false);
+      onClose();
+    } catch (err) {
+      const msg =
+        typeof err === "string"
+          ? err
+          : err instanceof Error
+            ? err.message
+            : isZh
+              ? "删除失败，请重试。"
+              : "Delete failed. Please try again.";
+      setSaveError(msg);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -83,6 +122,11 @@ export function CustomRoleModal({ isZh, payload, onClose, onSave, onDelete }: Cu
           </button>
         </div>
         <form className="role-profile-body custom-role-form" onSubmit={handleSubmit}>
+          {saveError ? (
+            <p className="custom-role-save-error" role="alert">
+              {saveError}
+            </p>
+          ) : null}
           <div className="custom-role-field">
             <label className="custom-role-label">{isZh ? "名称" : "Name"}</label>
             <input
@@ -116,18 +160,42 @@ export function CustomRoleModal({ isZh, payload, onClose, onSave, onDelete }: Cu
             />
           </div>
           <div className="custom-role-actions">
-            {isEdit && payload.kind === "edit" && onDelete && (
-              <button type="button" className="btn btn-ghost danger" onClick={handleDelete}>
+            {isEdit && payload.kind === "edit" && onDelete && !deleteConfirm && (
+              <button
+                type="button"
+                className="btn btn-ghost danger"
+                onClick={() => setDeleteConfirm(true)}
+                disabled={saving}
+              >
                 <Trash2 size={14} />
                 {isZh ? "删除" : "Delete"}
               </button>
             )}
+            {isEdit && payload.kind === "edit" && onDelete && deleteConfirm && (
+              <div className="custom-role-delete-confirm" role="group" aria-label={isZh ? "确认删除" : "Confirm delete"}>
+                <span className="custom-role-delete-confirm-text">
+                  {isZh ? "确定删除该角色？不可恢复。" : "Delete this role permanently?"}
+                </span>
+                <div className="custom-role-delete-confirm-btns">
+                  <button type="button" className="btn btn-ghost" onClick={() => setDeleteConfirm(false)} disabled={saving}>
+                    {isZh ? "取消" : "Cancel"}
+                  </button>
+                  <button type="button" className="btn btn-primary danger" onClick={() => void executeDelete()} disabled={saving}>
+                    {saving ? (isZh ? "删除中…" : "Deleting…") : isZh ? "确认删除" : "Delete"}
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="custom-role-actions-right">
-              <button type="button" className="btn btn-ghost" onClick={onClose}>
+              <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>
                 {isZh ? "取消" : "Cancel"}
               </button>
-              <button type="submit" className="btn btn-primary" disabled={!name.trim() || !systemPrompt.trim()}>
-                {isZh ? "保存" : "Save"}
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={!name.trim() || !systemPrompt.trim() || saving}
+              >
+                {saving ? (isZh ? "保存中…" : "Saving…") : isZh ? "保存" : "Save"}
               </button>
             </div>
           </div>

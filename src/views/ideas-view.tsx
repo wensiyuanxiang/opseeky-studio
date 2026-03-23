@@ -288,26 +288,24 @@ export function IdeasView({ isZh }: IdeasViewProps) {
                     </div>
                   )}
                 </div>
-                <div className="card-actions" style={{ marginTop: 8, justifyContent: "flex-start" }}>
+                <div className="idea-card-cta-row">
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                    className="btn btn-secondary idea-card-cta-btn"
                     onClick={() => {
                       const prefill = [idea.title, idea.rawDescription].filter(Boolean).join("\n\n");
                       navigate(prefill ? `/analysis/quick?prefill=${encodeURIComponent(prefill)}` : "/analysis/quick");
                     }}
                   >
-                    <Zap size={14} />
+                    <Zap size={18} strokeWidth={2} />
                     {isZh ? "用此想法快速诊断" : "Quick diagnose this"}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-secondary"
-                    style={{ fontSize: "0.85rem", padding: "6px 10px" }}
+                    className="btn btn-secondary idea-card-cta-btn"
                     onClick={() => navigate(`/opportunities?sourceIdeaId=${encodeURIComponent(idea.id)}&title=${encodeURIComponent(idea.title)}&description=${encodeURIComponent(idea.rawDescription || "")}`)}
                   >
-                    <ArrowUpRight size={14} />
+                    <ArrowUpRight size={18} strokeWidth={2} />
                     {isZh ? "升级为机会" : "Promote to opportunity"}
                   </button>
                 </div>

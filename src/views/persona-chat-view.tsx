@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Loader2, ChevronDown, ChevronUp } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 
+import { ChatMarkdownContent, ChatMessageMarkdownBlock } from "../components/chat-markdown";
 import { getPersonaInterviewPrompts } from "../data/persona-interview-prompts";
 import { getOpportunitySession } from "../lib/storage-api";
 import { parsePersonaFromStep3, type PersonaInfo } from "../lib/persona-chat";
@@ -139,7 +140,9 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
               </div>
             )}
             <div className="persona-chat-bubble">
-              <p className="persona-chat-bubble-text">{m.content}</p>
+              <div className="persona-chat-bubble-text">
+                <ChatMessageMarkdownBlock content={m.content} isZh={isZh} showCopyMd />
+              </div>
             </div>
           </div>
         ))}
@@ -149,10 +152,12 @@ export function PersonaChatView({ isZh }: { isZh: boolean }) {
               <img src="/opseeky-logo.svg" alt="" />
             </div>
             <div className="persona-chat-bubble">
-              <p className="persona-chat-bubble-text">
-                {streamed}
-                <span className="persona-chat-caret" />
-              </p>
+              <div className="persona-chat-bubble-text">
+                <div className="chat-md-stream-wrap">
+                  <ChatMarkdownContent content={streamed} />
+                  <span className="persona-chat-caret" />
+                </div>
+              </div>
             </div>
           </div>
         )}
