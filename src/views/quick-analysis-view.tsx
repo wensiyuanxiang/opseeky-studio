@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, Loader2, MessageCircle, RotateCcw, Send } from "lucide-react";
+import { ArrowRight, Loader2, MessageCircle, RotateCcw, Send, Zap } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useGlobalChatOptional } from "../contexts/global-chat-context";
 
@@ -417,6 +417,7 @@ export function QuickAnalysisView({ isZh }: { isZh: boolean }) {
                 {isZh ? "填入示例" : "Fill sample"}
               </button>
               <button type="button" className="primary" onClick={analyze} disabled={!rawInput.trim()}>
+                <Zap size={20} strokeWidth={2.25} aria-hidden />
                 {isZh ? "开始快速诊断" : "Start Quick Diagnosis"}
               </button>
             </div>
